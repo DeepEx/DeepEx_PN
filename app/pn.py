@@ -1,24 +1,35 @@
-from sqlalchemy import text
+from sqlalchemy import text, select, func
 from sqlalchemy.orm import Session
 
 from models import BOMItem, PNHistory, PartNumber
 
+def lock_pn_writes(db: Session):
+    # Shared transaction lock across API, UI allocation, revision and import.
+    # SQLite is supported only in isolated, single-worker tests.
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(621804511)"))
+
 def next_progressivo(db: Session, cat_abbr: str, tipo_abbr: str) -> int:
+    lock_pn_writes(db)
+    from models import PNSequence
     scope = f"{cat_abbr}|{tipo_abbr}"
-    # UPSERT atomico: crea scope se non esiste, altrimenti incrementa.
-    # Ritorna SEMPRE il nuovo last_number.
-    q = text("""
-        INSERT INTO pn_sequences (scope, last_number)
-        VALUES (:scope, 1)
-        ON CONFLICT (scope)
-        DO UPDATE SET last_number = pn_sequences.last_number + 1
-        RETURNING last_number
-    """)
-    new_num = db.execute(q, {"scope": scope}).scalar_one()
-    return int(new_num)
+    maximum = db.scalar(select(func.max(PartNumber.progressivo)).where(
+        PartNumber.cat_abbr == cat_abbr, PartNumber.tipo_abbr == tipo_abbr)) or 0
+    seq = db.get(PNSequence, scope)
+    number = max(maximum, seq.last_number if seq else 0) + 1
+    if number > 2147483647:
+        raise ValueError("PN sequence exhausted")
+    if seq:
+        seq.last_number = number
+    else:
+        db.add(PNSequence(scope=scope,last_number=number))
+    db.flush()
+    return number
 
 def build_pn(cat_abbr: str, tipo_abbr: str, progressivo: int, rev: str, val: str) -> str:
-    return f"{cat_abbr}-{tipo_abbr}-{progressivo:04d}-{rev}-{val}"
+    pn = f"{cat_abbr}-{tipo_abbr}-{progressivo:04d}-{rev}-{val}"
+    if len(pn) > 80: raise ValueError("PN too long")
+    return pn
 
 def create_pn(
     db: Session,
@@ -80,7 +91,11 @@ def create_pn_revision(
     user: str,
     source: PartNumber,
     new_rev: str,
+    new_val: str | None = None,
+    copy_bom: bool = True,
 ):
+    lock_pn_writes(db)
+    val = source.val or "" if new_val is None else new_val
     rev = (new_rev or "").strip()
     if not rev:
         raise ValueError("Inserisci la nuova revisione.")
@@ -90,7 +105,7 @@ def create_pn_revision(
         source.tipo_abbr,
         source.progressivo,
         rev,
-        source.val or "",
+        val,
     )
 
     if pn == source.pn:
@@ -105,7 +120,7 @@ def create_pn_revision(
         tipo_abbr=source.tipo_abbr,
         progressivo=source.progressivo,
         rev=rev,
-        val=source.val,
+        val=val,
         descrizione=source.descrizione,
         classificazione=source.classificazione,
         costo_standard=source.costo_standard,
@@ -123,7 +138,7 @@ def create_pn_revision(
     db.flush()
 
     bom_rows = db.query(BOMItem).filter(BOMItem.parent_pn == source.pn).all()
-    for row in bom_rows:
+    for row in bom_rows if copy_bom else []:
         db.add(BOMItem(
             parent_pn=obj.pn,
             child_pn=row.child_pn,

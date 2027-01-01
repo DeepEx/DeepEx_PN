@@ -21,3 +21,6 @@ postgres/
 .vscode/
 .DS_Store
 Thumbs.db
+
+.venv-api/
+.pytest_cache/
