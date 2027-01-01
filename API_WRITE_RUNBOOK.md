@@ -27,3 +27,15 @@ Where HTTPS or SSH port forwarding is not available, `pn_mcp_ssh.py` can call th
 - PostgreSQL 16 isolated ephemeral fixture: 14 passed (HTTP API suite), including concurrent create, allocation and replay. No production tests were executed in this fixture.
 - Deployment previously authorized: production backup verified, restore into isolated staging, UI/read/write tests on staging, rollback with prior image on updated staging, app-only cutover, unchanged PN/history/user counts. No production test writes. Verified production health, login and authorized GET; staging discarded. Production-specific host, backup locations, credentials, configuration and image identifiers are deliberately kept only in the operator's private deployment record. This repository does not include them. Subsequent owner-approved document records were created via the API, not as qualification fixtures.
 - This publication does not deploy or restart the service. SSH adapter configuration is generic here; the existing deployment-specific local adapter remains in use until a separate reviewed migration. No production credentials, database or logs belong in Git.
+
+## Continuous integration
+`.github/workflows/pn-api-qualification.yml` runs two independent jobs for pull requests and pushes to main. SQLite and MCP tests run on Python 3.13 with synthetic data (including loopback MCP and mocked SSH). PostgreSQL 16 tests use the separate `pn-api-write-qual` Compose fixture and enable the transactional concurrency/idempotency tests. The database is ephemeral, with no published database port or production credentials. Cleanup runs even when tests fail. To reproduce locally:
+
+```sh
+python -m pip install -r app/requirements.txt -r requirements-mcp.txt pytest httpx
+python -m pytest -q
+docker compose -p pn-api-write-qual -f compose.api-qualification.yml run --rm tests
+docker compose -p pn-api-write-qual -f compose.api-qualification.yml down
+```
+
+The fixture's test-only authentication strings must never be used for a real deployment; the CI jobs do not contact production services. The PostgreSQL-specific tests are intentionally skipped by the SQLite job and exercised by the PostgreSQL job; the MCP SDK tests are exercised by the SQLite/MCP job.
