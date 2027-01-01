@@ -278,3 +278,6 @@ def api_v1_part_cost(pn: str, db: Session = Depends(get_db)) -> Dict[str, Any]:
 
 
 router.include_router(protected)
+
+from api_write import router as write_router
+router.include_router(write_router)

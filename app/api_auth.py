@@ -53,3 +53,13 @@ def require_service_token(request: Request) -> str:
         raise _unauthorized()
 
     return credential
+
+def require_write_token(request: Request) -> str:
+    """Independent write credential; an absent or reused read token disables writes."""
+    expected = (os.environ.get("DEEPEX_PN_WRITE_TOKEN") or "").strip()
+    if not expected or expected == _configured_token():
+        raise _unauthorized()
+    scheme, _, credential = (request.headers.get("Authorization") or "").partition(" ")
+    if scheme.lower() != "bearer" or not hmac.compare_digest(credential.strip().encode("utf-8"),expected.encode("utf-8")):
+        raise _unauthorized()
+    return "api-service"
