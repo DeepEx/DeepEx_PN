@@ -1,7 +1,3 @@
-<!doctype html>
-<html>
-<head><meta charset="utf-8"><title>Lista P/N</title></head>
-
 {% extends "base.html" %}
 {% block content %}
 <div class="card">
@@ -58,23 +54,3 @@
   </table>
 </div>
 {% endblock %}
-
-<body>
-  <a href="/">← Home</a>
-  <h2>Lista Part Number (ultimi 200)</h2>
-  <table border="1" cellpadding="6" cellspacing="0">
-    <tr>
-      <th>P/N</th><th>Descrizione</th><th>Classif.</th><th>Stato</th><th>Creato</th>
-    </tr>
-    {% for it in items %}
-    <tr>
-      <td><a href="/pn/{{ it.pn }}">{{ it.pn }}</a></td>
-      <td>{{ it.descrizione or "" }}</td>
-      <td>{{ it.classificazione }}</td>
-      <td>{{ it.stato }}</td>
-      <td>{{ it.created_at }}</td>
-    </tr>
-    {% endfor %}
-  </table>
-</body>
-</html>

@@ -15,9 +15,9 @@
   {% if message %}<div class="pill">{{ message }}</div><br/>{% endif %}
   {% if review %}<div class="row"><div class="pill" style="border-color: rgba(51,209,122,.35); color: var(--ok);">{{ review.message or "Registrata in automatico dal file: controlla righe, categoria e progetto." }}</div>
     <form method="post" action="/purchases/{{ doc.id }}/confirm" style="margin:0"><button class="btn primary">Conferma</button></form></div><br/>{% endif %}
-  {% if mismatch %}<div class="pill" style="border-color: rgba(255,204,102,.35); color: var(--warn);">Righe e spese fanno {{ net|dec(2) }}, ma l'imponibile scritto è {{ doc.declared_net|dec(2) }} {{ doc.currency }}.</div><br/>{% endif %}
+  {% if mismatch %}<div class="pill" style="border-color: rgba(255,204,102,.35); color: var(--warn);">Righe e spese fanno {{ net|eur }}, ma l'imponibile scritto è {{ doc.declared_net|eur }} {{ doc.currency }}.</div><br/>{% endif %}
   {% if open %}<div class="pill" style="border-color: rgba(255,204,102,.35); color: var(--warn);">{{ open }} {{ "riga" if open == 1 else "righe" }} senza categoria o progetto.</div><br/>{% endif %}
-  <div class="help">Netto <b>{{ net|dec(2) }} {{ doc.currency }}</b>{% if doc.currency != "EUR" %} = <b>{{ eur|dec(2) }} EUR</b> al cambio {{ doc.rate_to_eur|dec(8) }}{% endif %}, di cui spedizione e dazi {{ doc.extra_cost|dec(2) }}{% if doc.vat_amount is not none %}; IVA {{ doc.vat_amount|dec(2) }}{% endif %}.
+  <div class="help">Netto <b>{{ net|eur }} {{ doc.currency }}</b>{% if doc.currency != "EUR" %} = <b>{{ eur|eur }} EUR</b> al cambio {{ doc.rate_to_eur|dec(8) }}{% endif %}, di cui spedizione e dazi {{ doc.extra_cost|eur }}{% if doc.vat_amount is not none %}; IVA {{ doc.vat_amount|eur }}{% endif %}.
     Pagata: {{ doc.paid_on or "no" }}. Allo studio: {{ doc.sent_on or "non ancora consegnata" }}.</div>
   <div class="help">{{ regimes[doc.vat_regime] }}.{% if deadline %} Di norma serve un TD18 entro il <b>{{ deadline }}</b>: conferma con lo studio.{% endif %}{% if doc.vat_regime == "EXTRA_UE_BENI" %} Dazi e IVA non sono qui: arrivano con la bolletta doganale o la fattura del corriere.{% endif %}</div>
   {% if doc.file_ref %}<div class="help">File: {{ doc.file_ref }}</div>{% endif %}
@@ -41,7 +41,7 @@
       <tr>
         <td><input type="checkbox" class="pick" name="pick_{{ l.id }}" aria-label="Spunta riga {{ l.line_no }}" {% if form and ("pick_%d" % l.id) in form %}checked{% endif %}></td>
         <td>{{ l.line_no }}. {{ l.description }}{% if l.mpn %}<div class="help mono">{{ l.mpn }}</div>{% endif %}{% if l.customer_ref %}<div class="help">Rif. {{ l.customer_ref }}</div>{% endif %}</td>
-        <td>{{ l.qty|dec(4, 0) }}</td><td>{{ r.eur|dec(2) }}</td>
+        <td>{{ l.qty|dec(4, 0) }}</td><td>{{ r.eur|eur }}</td>
         <td class="field"><select name="category_{{ l.id }}" aria-label="Categoria">{{ options(categories, val("category_%d" % l.id, l.category_id)) }}</select>
           <select name="project_{{ l.id }}" aria-label="Progetto" style="margin-top:4px">{{ options(projects, val("project_%d" % l.id, l.project_id)) }}</select></td>
         <td class="field"><input name="pn_{{ l.id }}" list="pns" aria-label="P/N" value="{{ val('pn_%d' % l.id, l.pn) }}" placeholder="facoltativo" style="min-width:170px">

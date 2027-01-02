@@ -74,7 +74,7 @@ def test_create_from_paste_and_page(shop):
     page = c.get(f"/purchases/{doc_id}").text
     assert "TERMINAL TEST" in page and "2 righe senza categoria" in page
     assert "2027-01-15" in page and "imponibile scritto è" not in page
-    assert "77.25" in c.get("/purchases?year=2026").text
+    assert "77,25" in c.get("/purchases?year=2026").text
     assert "INV-1" not in c.get("/purchases?year=2026&q=nulla").text
 
 
@@ -132,7 +132,7 @@ def test_assign_split_and_cost_untouched(shop):
         assert pn_purchases(db, "ASM")[0]["unit_eur"] is None
     assert "Acquisti registrati" in c.get("/pn/EUR10").text
     report = c.get("/purchases/report?year=2026").text
-    assert "65.67" in report and "Da assegnare" in report and "77.25" in report
+    assert "65,67" in report and "Da assegnare" in report and "77,25" in report
 
 
 def test_bad_assignment_saves_nothing(shop):
@@ -153,7 +153,7 @@ def test_credit_note_subtracts(shop):
     c, _ = shop
     create(c, line_description="Merce", declared_net="100")
     create(c, line_description="Reso", declared_net="30", kind="NOTA_CREDITO", number="NC-1")
-    assert "70.00" in c.get("/purchases/report").text
+    assert "70,00" in c.get("/purchases/report").text
 
 
 def test_export_is_safe_for_excel(shop):

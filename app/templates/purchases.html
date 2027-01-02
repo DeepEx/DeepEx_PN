@@ -5,8 +5,6 @@
     <div class="h1">Fatture e spese</div>
     <div class="row">
       <a class="btn primary" href="/purchases/new">Nuova spesa</a>
-      <a class="btn" href="/purchases/report{% if year %}?year={{ year }}{% endif %}">Riepilogo</a>
-      <a class="btn" href="/purchases/tags">Categorie e progetti</a>
       <a class="btn" href="/purchases/export.csv?year={{ year or '' }}&q={{ q|urlencode }}&todo={{ todo|urlencode }}">Esporta CSV</a>
     </div>
   </div>
@@ -22,7 +20,7 @@
     {% for f in waiting %}
     <tr>
       <td>{{ f.received_date }}</td>
-      <td>{% set d = found.get(f.document_id) %}{% if d %}<b>{{ d.doc.counterparty }}</b> {{ d.doc.number or "" }}, {{ d.eur|dec(2) }} EUR<div class="help">{{ f.filename }}</div>{% else %}{{ f.filename }}{% endif %}{% if f.subject %}<div class="help">{{ f.subject }}</div>{% endif %}</td><td>{{ f.sender or "caricato a mano" }}</td>
+      <td>{% set d = found.get(f.document_id) %}{% if d %}<b>{{ d.doc.counterparty }}</b> {{ d.doc.number or "" }}, {{ d.eur|eur }} EUR<div class="help">{{ f.filename }}</div>{% else %}{{ f.filename }}{% endif %}{% if f.subject %}<div class="help">{{ f.subject }}</div>{% endif %}</td><td>{{ f.sender or "caricato a mano" }}</td>
       <td>{% if f.status == "DA_CONTROLLARE" %}<span class="badge rilasciato">{{ "Possibile doppione, da controllare" if f.message else "Registrata, da confermare" }}</span>{% if f.id not in ready and not f.message %}<div class="help">mancano categoria o progetto</div>{% endif %}{% else %}{{ f.message or "Da registrare" }}{% endif %}</td>
       <td><div class="row" style="justify-content:flex-end; gap:6px">
         {% if f.status == "DA_CONTROLLARE" %}<a class="btn primary" href="/purchases/{{ f.document_id }}">Controlla</a>
@@ -48,6 +46,7 @@
     <div class="field"><label>Mostra</label><select name="todo">
       <option value="">Tutte</option>
       <option value="assign" {% if todo == "assign" %}selected{% endif %}>Con righe da assegnare</option>
+      <option value="td18" {% if todo == "td18" %}selected{% endif %}>Con TD18 da fare</option>
       <option value="send" {% if todo == "send" %}selected{% endif %}>Da consegnare allo studio</option></select></div>
     <div class="field"><label>&nbsp;</label><button class="btn">Filtra</button></div>
   </form>
@@ -58,12 +57,12 @@
     <tr>
       <td>{{ r.doc.doc_date }}</td><td><a href="/purchases/{{ r.doc.id }}"><b>{{ r.doc.counterparty }}</b></a>{% if r.review %} <span class="badge bozza">da confermare</span>{% endif %}</td>
       <td class="mono"><a href="/purchases/{{ r.doc.id }}">{{ r.doc.number or "—" }}</a></td><td>{{ kinds[r.doc.kind] }}</td>
-      <td>{{ r.eur|dec(2) }}</td>
+      <td>{{ r.eur|eur }}</td>
       <td>{% if r.open %}<span class="badge bozza">{{ r.open }} di {{ r.doc.lines|length }}</span>{% else %}—{% endif %}</td>
       <td>{% if r.doc.sent_on %}{{ r.doc.sent_on }}{% elif r.deadline %}<span class="badge bozza">TD18 entro {{ r.deadline }}</span>{% else %}da consegnare{% endif %}</td>
     </tr>
     {% else %}<tr><td colspan="7" class="help">Nessuna spesa.</td></tr>{% endfor %}
-    {% if rows %}<tr><td colspan="4"><b>Totale</b></td><td><b>{{ total|dec(2) }}</b></td><td colspan="2"></td></tr>{% endif %}
+    {% if rows %}<tr><td colspan="4"><b>Totale</b></td><td><b>{{ total|eur }}</b></td><td colspan="2"></td></tr>{% endif %}
   </table>
   <div class="help">Importi senza IVA, spedizione e dazi inclusi. Le note di credito si sottraggono.</div>
 </div>

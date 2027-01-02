@@ -1,33 +1,49 @@
-<!doctype html>
-<html>
-<head><meta charset="utf-8"><title>DeepEx – PN</title></head>
-
 {% extends "base.html" %}
 {% block content %}
-<div class="card">
-  <div class="h1">Dashboard</div>
-  <div class="row">
-    <a class="btn primary" href="/pn/new">Nuovo P/N</a>
-    <a class="btn" href="/pn">Lista P/N</a>
-    <a class="btn" href="/suppliers">Fornitori</a>
+{% for w in warnings %}<div class="pill warn">{{ w }}</div><br/>{% endfor %}
+<div class="dash">
+  <div class="card">
+    <div class="h1">Da fare</div>
+    {% for t in todo %}<a class="todo" href="{{ t.href }}"><b>{{ t.count }}</b><span>{{ t.text }}{% if t.detail %}<small>{{ t.detail }}</small>{% endif %}</span><i>›</i></a>
+    {% else %}<div class="help">Niente in sospeso.</div>{% endfor %}
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <div class="h1">Spese {{ year }}</div>
+      <div class="row">{% for y, _ in years %}{% if years|length > 1 %}<a class="pill{% if y == year %} on{% endif %}" href="/?year={{ y }}">{{ y }}</a>{% endif %}{% endfor %}
+        <a class="btn" href="/purchases/new">Nuova spesa</a></div>
+    </div>
+    <div class="hero">{{ total|eur }} €</div>
+    <div class="help">{{ count }} document{{ "o" if count == 1 else "i" }}, IVA esclusa. Le note di credito si sottraggono.</div>
+    <div class="columns" role="img" aria-label="Spese per mese: {% for m in months %}{{ m.name }} {{ m.eur|eur }}{{ ', ' if not loop.last }}{% endfor %}">
+      {% for m in months %}<div class="col" tabindex="0" data-tip="{{ m.name }} {{ year }}: {{ m.eur|eur }} €"><div class="plot"><span style="height:{{ '%.1f'|format(m.pct) }}%">{% if m.pct == 100 %}<em>{{ m.eur|eur(0) }} €</em>{% endif %}</span></div>{{ m.name }}</div>{% endfor %}
+    </div>
   </div>
 </div>
-{% endblock %}
 
-<body>
-  <div style="display:flex;gap:12px;align-items:center;">
-    <h2 style="margin:0">DeepEx – Gestione Part Number</h2>
-    <span style="margin-left:auto">Utente: <b>{{ user }}</b></span>
-    <form method="post" action="/logout" style="margin:0">
-      <button>Logout</button>
-    </form>
+<div class="thirds">
+  {% for title, rows in groups %}
+  <div class="card">
+    <div class="h2">{{ title }}, {{ year }}</div>
+    {% for r in rows %}<div class="bar" data-tip="{{ r.name }}: {{ r.eur|eur }} €"><div><span>{{ r.name }}</span><b>{{ r.eur|eur }} €</b></div><div class="track"><span style="width:{{ '%.1f'|format(r.pct) }}%"></span></div></div>
+    {% else %}<div class="help">Nessuna spesa.</div>{% endfor %}
+    {% if loop.first and rows %}<a class="help" href="/purchases/report?year={{ year }}">Tabella progetti e categorie ›</a>{% endif %}
   </div>
-  <hr/>
-  <ul>
-    <li><a href="/pn/new">Nuovo P/N</a></li>
-    <li><a href="/pn">Lista P/N</a></li>
-	<li><a href="/suppliers">Fornitori</a></li>
-	<li><a href="/docs">Docs</a></li>
-  </ul>
-</body>
-</html>
+  {% endfor %}
+</div>
+
+<div class="card" style="margin-top:14px">
+  <div class="row" style="justify-content:space-between">
+    <div class="h1">Catalogo</div>
+    <form method="get" action="/pn" class="row field" style="flex:1; max-width:520px; flex-wrap:nowrap"><input name="q" aria-label="Cerca nel catalogo" placeholder="Cerca P/N, descrizione, codice fornitore"><button class="btn">Cerca</button></form>
+    <a class="btn" href="/pn/new">Nuovo P/N</a>
+  </div>
+  <div class="row" style="margin:4px 0 12px">{% for s, css in (("RILASCIATO", "rilasciato"), ("BOZZA", "bozza"), ("OBSOLETO", "obsoleto")) %}<a class="badge {{ css }}" href="/pn?stato={{ s }}">{{ s|capitalize }}: {{ states.get(s, 0) }}</a>{% endfor %}</div>
+  <table class="table">
+    <tr><th>Ultimi P/N</th><th>Descrizione</th><th>Stato</th></tr>
+    {% for p in latest %}<tr><td class="mono"><a href="/pn/{{ p.pn }}">{{ p.pn }}</a></td><td>{{ p.descrizione or "" }}</td><td><span class="badge {{ p.stato|lower }}">{{ p.stato|capitalize }}</span></td></tr>
+    {% else %}<tr><td colspan="3" class="help">Il catalogo è vuoto.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

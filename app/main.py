@@ -19,7 +19,7 @@ from pn import create_pn, create_pn_revision, lock_pn_writes
 from models import Abbreviation, PartNumber
 
 from decimal import Decimal
-from bom import compute_unit_cost, compute_physical_rollup, document_types, effective_qty, would_create_cycle, part_currency
+from bom import compute_unit_cost, compute_physical_rollup, document_types, effective_qty, would_create_cycle, part_currency, parts_without_cost
 from numbers_it import parse_number, parse_positive, fmt_decimal
 from models import BOMItem
 from fastapi import Form
@@ -33,7 +33,8 @@ from models import Abbreviation, PartNumber
 from fastapi.responses import JSONResponse
 
 from api_v1 import router as api_v1_router
-from purchases import LoginRequired, login_redirect, pn_purchases, router as purchases_router, seed_tags, supplier_spending
+from purchases import LoginRequired, login_redirect, pn_purchases, router as purchases_router, seed_tags, spending_by_supplier, supplier_spending
+from dashboard import router as dashboard_router
 from web import templates
 import mailbox_reader
 
@@ -47,6 +48,7 @@ app.add_middleware(SessionMiddleware, secret_key=os.environ["SECRET_KEY"])
 app.include_router(api_v1_router)
 # Fatture e spese: documenti di acquisto, righe e progetti.
 app.include_router(purchases_router)
+app.include_router(dashboard_router)
 app.add_exception_handler(LoginRequired, login_redirect)
 
 @app.on_event("startup")
@@ -84,13 +86,6 @@ def login(
 def logout(request: Request):
     request.session.pop(SESSION_KEY, None)
     return RedirectResponse("/login", status_code=303)
-
-@app.get("/", response_class=HTMLResponse)
-def home(request: Request):
-    user = get_user(request)
-    if not user:
-        return RedirectResponse("/login", status_code=303)
-    return templates.TemplateResponse("index.html", {"request": request, "user": user})
 
 @app.get("/pn/new", response_class=HTMLResponse)
 def new_pn_page(request: Request, db: Session = Depends(get_db)):
@@ -258,7 +253,7 @@ def suppliers_page(request: Request, db: Session = Depends(get_db)):
     suppliers = db.query(Supplier).order_by(Supplier.name).all()
     return templates.TemplateResponse(
         "suppliers.html",
-        {"request": request, "user": user, "suppliers": suppliers, "error": None}
+        {"request": request, "user": user, "suppliers": suppliers, "spending": spending_by_supplier(db), "error": None}
     )
 
 @app.post("/suppliers")
@@ -1066,12 +1061,7 @@ def admin_checks(request: Request, db: Session = Depends(get_db)):
         .filter(physical, PartNumber.costo_standard == 0, ~PartNumber.pn.in_(parents_with_bom) if parents_with_bom else True)
         .order_by(PartNumber.pn).all()
     )
-    no_cost = (
-        db.query(PartNumber)
-        .filter(physical, PartNumber.costo_standard.is_(None), ~PartNumber.pn.in_(parents_with_bom) if parents_with_bom else True,
-                PartNumber.stato != "OBSOLETO")
-        .order_by(PartNumber.pn).all()
-    )
+    no_cost = parts_without_cost(db)
     dup_rows = (
         db.query(BOMItem.parent_pn, BOMItem.child_pn, func.count(BOMItem.id))
         .group_by(BOMItem.parent_pn, BOMItem.child_pn)

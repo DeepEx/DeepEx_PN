@@ -1,38 +1,40 @@
+{% set path = request.url.path %}
+{% set areas = [
+  ("Catalogo", "/pn", [("/pn", "Part number"), ("/pn/new", "Nuovo P/N"), ("/admin/abbreviations", "Abbreviazioni"), ("/admin/checks", "Controlli")]),
+  ("Gestionale", "/purchases", [("/purchases", "Spese"), ("/purchases/new", "Nuova spesa"), ("/purchases/report", "Riepilogo"), ("/suppliers", "Fornitori"),
+                                ("/purchases/tags", "Categorie e progetti"), ("/admin/rates", "Cambi")])] %}
+{% set here = namespace(area=none, href="", label="Dashboard") %}
+{% for name, _, items in areas %}{% for href, label in items %}
+  {% if (path == href or path.startswith(href + "/")) and href|length > here.href|length %}{% set here.area = name %}{% set here.href = href %}{% set here.label = label %}{% endif %}
+{% endfor %}{% endfor %}
 <!doctype html>
-<html>
+<html lang="it">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ title or "DeepEx – P/N" }}</title>
-  <link rel="stylesheet" href="/static/styles.css">
+  <title>{{ title or ("DeepEx – " ~ here.label if user else "DeepEx") }}</title>
+  <link rel="stylesheet" href="/static/styles.css?v=2">
 </head>
 <body>
   <div class="header">
     <div class="header-inner">
-      <div class="brand">DeepEx <small>Gestione Part Number</small></div>
-
+      <a class="brand" href="/">DeepEx</a>
       {% if user %}
-      <div class="nav">
-        <a href="/">Home</a>
-        <a href="/pn">P/N</a>
-        <a href="/pn/new">Nuovo</a>
-        <a href="/suppliers">Fornitori</a>
-        <a href="/purchases">Spese</a>
-		<a href="/admin/abbreviations">Abbreviazioni</a>
-		<a href="/admin/checks">Controlli</a>
-        <a href="/admin/rates">Cambi</a>
+      <nav class="nav areas" aria-label="Aree">
+        <a href="/" {% if not here.area %}class="on" aria-current="page"{% endif %}>Dashboard</a>
+        {% for name, href, _ in areas %}<a href="{{ href }}" {% if name == here.area %}class="on"{% endif %}>{{ name }}</a>{% endfor %}
+      </nav>
+      <div class="right">
+        <span class="pill">Utente: <b>{{ user }}</b></span>
+        <form method="post" action="/logout" style="margin:0"><button class="btn ghost" type="submit">Esci</button></form>
       </div>
       {% endif %}
-
-      <div class="right">
-        {% if user %}
-          <span class="pill">Utente: <b>{{ user }}</b></span>
-          <form method="post" action="/logout" style="margin:0">
-            <button class="btn ghost" type="submit">Logout</button>
-          </form>
-        {% endif %}
-      </div>
     </div>
+    {% if user and here.area %}
+    <nav class="nav sub" aria-label="{{ here.area }}">
+      {% for name, _, items in areas if name == here.area %}{% for href, label in items %}<a href="{{ href }}" {% if href == here.href %}class="on" aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}{% endfor %}
+    </nav>
+    {% endif %}
   </div>
 
   <div class="container">

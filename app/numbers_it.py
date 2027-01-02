@@ -101,3 +101,10 @@ def fmt_decimal(value, max_decimals: int = 6, min_decimals: int = 2) -> str:
             frac = frac.ljust(min_decimals, "0")
         text = integer + ("." + frac if frac else "")
     return text
+
+
+def fmt_euro(value, decimals: int = 2) -> str:
+    """Importo all'italiana: 1.234,56."""
+    if value is None:
+        return ""
+    return f"{Decimal(str(value)):,.{decimals}f}".translate(str.maketrans(",.", ".,"))

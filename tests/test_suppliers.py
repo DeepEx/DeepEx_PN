@@ -104,7 +104,7 @@ def test_dollar_invoice_waits_for_the_rate_then_registers(shop, fake_pdf, monkey
         assert doc_eur(doc) == Decimal("946.752") and "Cambio BCE del 2026-08-11" in doc.note
         assert retry_waiting(db, NO_RATE) == 0
         page = c.get(f"/purchases/{doc.id}").text
-    assert "bolletta doganale" in page and "946.75" in page
+    assert "bolletta doganale" in page and "946,75" in page
 
 
 def test_saved_rate_is_the_fallback(shop, fake_pdf):
