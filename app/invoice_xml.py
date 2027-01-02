@@ -1,9 +1,10 @@
-"""Fatture elettroniche italiane (FatturaPA) ricevute da DeepEx."""
+"""Fatture elettroniche italiane (FatturaPA), ricevute ed emesse da DeepEx."""
 from __future__ import annotations
 
 import os
 import re
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
@@ -18,6 +19,27 @@ IMPORT_VAT = re.compile(r"(doganal|import).*\biva\b|\biva\b.*(doganal|import)", 
 
 class NotAnExpense(Exception):
     """Il file e leggibile ma non descrive una spesa (fattura emessa, ricevuta SdI, autofattura)."""
+
+
+@dataclass
+class IssuedInvoice:
+    """Fattura emessa da noi: importi nella valuta del documento."""
+    kind: str
+    customer: str
+    number: str
+    doc_date: date
+    currency: str
+    lines: list[ParsedLine]
+    vat_amount: Decimal
+    payable: Decimal
+    due_date: date | None
+    note: str | None
+
+
+class Issued(NotAnExpense):
+    def __init__(self, invoice: IssuedInvoice):
+        super().__init__("Fattura emessa da noi, non una spesa.")
+        self.invoice = invoice
 
 
 def _digits(vat: str) -> str:
@@ -64,6 +86,59 @@ def _address(seller) -> dict[str, str]:
     return {k: v for k, v in found.items() if v}
 
 
+def _heading(party, general) -> tuple[str, str, date]:
+    who = party.find("DatiAnagrafici/Anagrafica")
+    name = _text(who, "Denominazione") or f"{_text(who, 'Nome')} {_text(who, 'Cognome')}".strip() if who is not None else ""
+    number = _text(general, "Numero")
+    try:
+        day = date.fromisoformat(_text(general, "Data")[:10])
+    except ValueError:
+        raise ValueError("Fattura elettronica: data non valida.")
+    if not name or not number:
+        raise ValueError("Fattura elettronica: intestatario o numero mancanti.")
+    return name, number, day
+
+
+def _issued(body, general, buyer, kind: str) -> IssuedInvoice:
+    """Cliente, righe, IVA e quanto deve arrivare in banca, con la prima scadenza."""
+    if kind not in KINDS and kind != "TD26":  # TD26: vendita di beni strumentali
+        raise ValueError(f"Fattura emessa: tipo {kind or 'mancante'} non previsto.")
+    name, number, day = _heading(buyer, general)
+    goods = body.find("DatiBeniServizi")
+    lines = []
+    for row in goods.findall("DettaglioLinee") if goods is not None else []:
+        if amount := _num(row, "PrezzoTotale").quantize(CENT):
+            qty = _num(row, "Quantita", "1").quantize(Decimal("0.0001"))
+            lines.append(ParsedLine(description=(_text(row, "Descrizione") or "Senza descrizione")[:LIMITS["description"]],
+                                    qty=qty if 0 < qty < 10**9 else Decimal(1), amount=amount))
+    if not lines:
+        raise ValueError("Fattura emessa: nessuna riga con un importo.")
+    summary = goods.findall("DatiRiepilogo")
+    net = sum((_num(r, "ImponibileImporto") for r in summary), Decimal(0)).quantize(CENT)
+    vat = sum((_num(r, "Imposta") for r in summary), Decimal(0)).quantize(CENT)
+    split = sum((_num(r, "Imposta") for r in summary if _text(r, "EsigibilitaIVA") == "S"), Decimal(0)).quantize(CENT)
+    withheld = sum((_num(r, "ImportoRitenuta") for r in general.findall("DatiRitenuta")), Decimal(0)).quantize(CENT)
+    gap = net - sum((l.amount for l in lines), Decimal(0))
+    if abs(gap) > max(Decimal("0.05"), CENT * len(lines)):
+        raise ValueError("Fattura emessa: la somma delle righe non coincide con l'imponibile.")
+    if gap:
+        lines.append(ParsedLine(description="Arrotondamento", qty=Decimal(1), amount=gap))
+    payable, dates = net + vat - split - withheld, []
+    for p in body.findall("DatiPagamento/DettaglioPagamento"):
+        try:
+            dates.append((date.fromisoformat(_text(p, "DataScadenzaPagamento")[:10]), _num(p, "ImportoPagamento")))
+        except ValueError:
+            pass  # la scadenza e facoltativa
+    dates.sort()
+    notes = [f"Split payment: l'IVA di {split} EUR la versa il cliente."] if split else []
+    if withheld:
+        notes.append(f"Ritenuta d'acconto {withheld}.")
+    if len(dates) > 1:
+        notes.append("Rate: " + ", ".join(f"{d} {a.quantize(CENT)}" for d, a in dates) + ".")
+    return IssuedInvoice("NOTA_CREDITO" if kind == "TD04" else "FATTURA", name[:200], number[:80], day, _text(general, "Divisa") or "EUR",
+                         lines, vat, payable, dates[0][0] if dates else None, " ".join(notes) or None)
+
+
 def parse_fattura(data: bytes) -> ParsedInvoice | None:
     """None se l'XML non e una fattura elettronica."""
     root = _tree(data)
@@ -85,21 +160,17 @@ def parse_fattura(data: bytes) -> ParsedInvoice | None:
     if kind in SELF_INVOICES:
         raise NotAnExpense(f"Autofattura {kind}: la spesa è già nella fattura del fornitore estero.")
     if _vat_id(seller) == own:
-        raise NotAnExpense("Fattura emessa da noi, non una spesa.")
+        try:
+            issued = _issued(bodies[0], general, buyer, kind)
+        except ValueError as e:
+            raise ValueError(str(e).replace("Fattura elettronica:", "Fattura emessa:"))
+        raise Issued(issued)
     if own not in (_vat_id(buyer), _digits(_text(buyer, "DatiAnagrafici/CodiceFiscale"))):
         raise ValueError("Fattura elettronica: è intestata a un'altra partita IVA.")
     if kind not in KINDS:
         raise ValueError(f"Fattura elettronica: tipo {kind or 'mancante'} non previsto.")
 
-    who = seller.find("DatiAnagrafici/Anagrafica")
-    name = _text(who, "Denominazione") or f"{_text(who, 'Nome')} {_text(who, 'Cognome')}".strip() if who is not None else ""
-    number = _text(general, "Numero")
-    try:
-        day = date.fromisoformat(_text(general, "Data")[:10])
-    except ValueError:
-        raise ValueError("Fattura elettronica: data non valida.")
-    if not name or not number:
-        raise ValueError("Fattura elettronica: fornitore o numero mancanti.")
+    name, number, day = _heading(seller, general)
 
     lines: list[ParsedLine] = []
     import_vat = Decimal(0)

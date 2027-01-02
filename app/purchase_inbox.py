@@ -14,11 +14,13 @@ from sqlalchemy.orm import Session
 
 import ecb
 from invoice_pdf import ParsedInvoice, parse_invoice, pdf_text
-from invoice_xml import NotAnExpense, parse_fattura
-from models import ExchangeRate, PurchaseDocument, PurchaseFile, PurchaseLine, Supplier
+from invoice_xml import Issued, IssuedInvoice, NotAnExpense, parse_fattura
+from models import ExchangeRate, PurchaseDocument, PurchaseFile, PurchaseLine, SalesInvoice, SalesLine, Supplier
 
+CENT = Decimal("0.01")
 MAX_FILE = 15 * 1024 * 1024
 WAITING = ("DA_CONTROLLARE", "DA_REGISTRARE")
+ISSUED = "Fattura emessa da noi"
 NO_RATE = "Non trovo il cambio"
 UNKNOWN = "Fornitore non ancora riconosciuto"
 
@@ -167,6 +169,37 @@ def _register(db: Session, inv: ParsedInvoice, received: date, who: str) -> Purc
     return doc
 
 
+def register_sale(db: Session, inv: IssuedInvoice, file: PurchaseFile, who: str) -> None:
+    """Registra una fattura emessa nei Ricavi; lo stesso numero nello stesso anno non entra due volte."""
+    file.status, file.document_id = "REGISTRATO", None
+    db.flush()  # serve file.id
+    same = (db.query(SalesInvoice).filter(SalesInvoice.kind == inv.kind, func.lower(SalesInvoice.number) == inv.number.lower(),
+                                          SalesInvoice.doc_date.between(date(inv.doc_date.year, 1, 1), date(inv.doc_date.year, 12, 31))).first())
+    rate = Decimal(1)
+    if inv.currency != "EUR":
+        if (found := find_rate(db, inv.currency, inv.doc_date)) is None:
+            file.status = "DA_REGISTRARE"
+            raise ValueError(f"{NO_RATE} {inv.currency}: riprovo al prossimo controllo della posta.")
+        rate, text = found
+        inv.note = " ".join(t for t in (inv.note, text) if t)
+    payable = (inv.payable * rate).quantize(CENT)
+    if same:
+        file.message = f"{ISSUED}: il numero {inv.number} è già nei Ricavi."
+        if same.payable != payable:
+            warning = f"Il file {file.filename} ha lo stesso numero ma un totale diverso: {payable} EUR."
+            if warning not in (same.note or ""):
+                same.note = " ".join(t for t in (same.note, warning) if t)
+        elif same.file_id is None:
+            same.file_id = file.id
+        return
+    used = {p for (p,) in db.query(SalesLine.project_id).join(SalesLine.invoice).filter(func.lower(SalesInvoice.customer) == inv.customer.lower())}
+    project = next(iter(used)) if len(used) == 1 else None  # sempre lo stesso progetto per questo cliente
+    db.add(SalesInvoice(kind=inv.kind, customer=inv.customer, number=inv.number, doc_date=inv.doc_date, vat_amount=(inv.vat_amount * rate).quantize(CENT),
+                        payable=payable, due_date=inv.due_date, collected=Decimal(0), note=inv.note, file_id=file.id, created_by=who,
+                        lines=[SalesLine(description=l.description, qty=l.qty, amount=(l.amount * rate).quantize(CENT), project_id=project) for l in inv.lines]))
+    file.message = f"{ISSUED}: registrata nei Ricavi."
+
+
 def store_file(db: Session, *, filename: str, content: bytes | None, source: str, received: date, who: str,
                sender: str | None = None, subject: str | None = None, document: PurchaseDocument | None = None,
                unique: str = "", only_known: bool = False) -> PurchaseFile | None:
@@ -226,6 +259,11 @@ def _recognise(db: Session, row: PurchaseFile, content: bytes, who: str) -> None
                 doc = _register(db, inv, row.received_date, who)
                 row.received_date = doc.received_date
             row.document_id, row.status, row.message = doc.id, "DA_CONTROLLARE", None
+    except Issued as e:
+        try:
+            register_sale(db, e.invoice, row, who)
+        except ValueError as problem:
+            row.message = str(problem)
     except NotAnExpense as e:
         row.status, row.message = "SCARTATO", str(e)
     except ValueError as e:
@@ -236,6 +274,12 @@ def _recognise(db: Session, row: PurchaseFile, content: bytes, who: str) -> None
 
 def retry_waiting(db: Session, *reasons: str) -> int:
     """Rilegge i file in attesa per questi motivi, o tutti se non indicati: dopo un aggiornamento un fornitore puo essere riconosciuto."""
+    if not reasons:  # prima dei Ricavi le fatture emesse venivano scartate
+        for row in db.query(PurchaseFile).filter(PurchaseFile.status == "SCARTATO", PurchaseFile.content.isnot(None),
+                                                 PurchaseFile.message == "Fattura emessa da noi, non una spesa.").order_by(PurchaseFile.id).all():
+            row.status = "DA_REGISTRARE"
+            _recognise(db, row, row.content, "posta")
+            db.commit()
     waiting = db.query(PurchaseFile).filter(
         PurchaseFile.status == "DA_REGISTRARE", PurchaseFile.content.isnot(None),
         or_(*(PurchaseFile.message.startswith(r) for r in reasons)) if reasons else true()).order_by(PurchaseFile.id).all()

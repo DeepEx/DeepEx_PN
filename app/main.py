@@ -34,6 +34,7 @@ from fastapi.responses import JSONResponse
 
 from api_v1 import router as api_v1_router
 from purchases import LoginRequired, can_take_cost, login_redirect, pn_purchases, router as purchases_router, seed_tags, spending_by_supplier, supplier_spending
+from sales import router as sales_router
 from dashboard import router as dashboard_router
 from web import templates
 import mailbox_reader
@@ -48,6 +49,7 @@ app.add_middleware(SessionMiddleware, secret_key=os.environ["SECRET_KEY"])
 app.include_router(api_v1_router)
 # Fatture e spese: documenti di acquisto, righe e progetti.
 app.include_router(purchases_router)
+app.include_router(sales_router)
 app.include_router(dashboard_router)
 app.add_exception_handler(LoginRequired, login_redirect)
 

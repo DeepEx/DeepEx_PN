@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <div class="h1">Nuovo ricavo</div>
+  <div class="help">Le fatture elettroniche emesse entrano da sole: qui vanno solo quelle che mancano e gli altri ricavi.</div>
+  {% if error %}<div class="error">{{ error }}</div>{% endif %}
+  <br/>
+  <form method="post" action="/sales/new">
+    <div class="grid">
+      <div class="field"><label>Tipo</label><select name="kind">{% for k, n in kinds.items() %}<option value="{{ k }}" {% if v.kind == k %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Cliente</label><input name="customer" value="{{ v.customer }}" required></div>
+      <div class="field"><label>Numero</label><input name="number" value="{{ v.number }}" placeholder="obbligatorio per le fatture"></div>
+      <div class="field"><label>Data</label><input type="date" name="doc_date" value="{{ v.doc_date }}" required></div>
+      <div class="field"><label>Descrizione</label><input name="description" value="{{ v.description }}" required></div>
+      <div class="field"><label>Progetto</label><select name="project"><option value="">da assegnare</option>{% for p in projects %}<option value="{{ p.id }}" {% if v.project == p.id|string %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Imponibile EUR</label><input name="net" value="{{ v.net }}" required></div>
+      <div class="field"><label>IVA EUR</label><input name="vat_amount" value="{{ v.vat_amount }}" placeholder="0"></div>
+      <div class="field"><label>Scadenza del pagamento</label><input type="date" name="due_date" value="{{ v.due_date }}"></div>
+      <div class="field"><label>Note</label><input name="note" value="{{ v.note }}"></div>
+    </div>
+    <br/><button class="btn primary">Salva</button> <a class="btn" href="/sales">Annulla</a>
+  </form>
+</div>
+{% endblock %}

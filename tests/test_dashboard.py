@@ -26,7 +26,7 @@ def test_dashboard_shows_work_and_spending(shop):
     create(c, counterparty="Altra", number="3", doc_date="2025-02-02", received_date="", line_description="x", declared_net="7", vat_regime="ITALIA")
     create(c, counterparty="Altra", number="4", doc_date="2026-04-02", received_date="", line_description="x", declared_net="34.5", vat_regime="ITALIA", kind="NOTA_CREDITO")
     page = c.get("/").text
-    assert "1.300,00 €" in page and "mar 2026: 1.334,50 €" in page and "apr 2026: -34,50 €" in page
+    assert "1.300,00 €" in page and "mar 2026: ricavi 0,00 €, spese 1.334,50 €" in page and "spese -34,50 €" in page
     assert "Officina &lt;b&gt;" in page and "Da assegnare" in page
     assert "1 oltre la scadenza" in page and "todo=td18" in page
     assert "7,00 €" in c.get("/?year=2025").text and "1.300,00 €" in c.get("/?year=boh").text
@@ -40,7 +40,7 @@ def test_dashboard_shows_work_and_spending(shop):
 
 @pytest.mark.parametrize("path,area,label", [
     ("/", None, "Dashboard"), ("/pn", "Catalogo", "Part number"), ("/pn/new", "Catalogo", "Nuovo P/N"), ("/admin/checks", "Catalogo", "Controlli"),
-    ("/purchases", "Gestionale", "Spese"), ("/purchases/report", "Gestionale", "Riepilogo"), ("/suppliers", "Gestionale", "Fornitori"), ("/admin/rates", "Gestionale", "Cambi"),
+    ("/purchases", "Gestionale", "Spese"), ("/sales", "Gestionale", "Ricavi"), ("/purchases/report", "Gestionale", "Riepilogo"), ("/suppliers", "Gestionale", "Fornitori"), ("/admin/rates", "Gestionale", "Cambi"),
 ])
 def test_menu_marks_area_and_page(shop, path, area, label):
     page = shop[0].get(path).text
