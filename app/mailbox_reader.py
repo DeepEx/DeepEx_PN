@@ -18,7 +18,7 @@ from datetime import date, datetime, timezone
 from sqlalchemy.orm import Session
 
 from models import MailState
-from purchase_inbox import store_file
+from purchase_inbox import NO_RATE, UNKNOWN, retry_waiting, store_file
 
 log = logging.getLogger("uvicorn.error")
 MAX_MAIL = 40 * 1024 * 1024
@@ -141,10 +141,13 @@ def check_mail(db: Session, cfg: dict, open_box=connect) -> int:
 
 
 def _loop(make_session, cfg: dict, seconds: int) -> None:
+    reasons = (UNKNOWN, NO_RATE)  # al primo giro si rilegge anche cio che la versione precedente non riconosceva
     while True:
         wake.clear()
         try:
             with make_session() as db:
+                retry_waiting(db, *reasons)
+                reasons = (NO_RATE,)
                 check_mail(db, cfg)
         except Exception:
             log.exception("Posta: controllo fallito, riprovo al prossimo giro")

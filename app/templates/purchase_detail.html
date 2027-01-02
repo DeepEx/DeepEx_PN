@@ -19,7 +19,7 @@
   {% if open %}<div class="pill" style="border-color: rgba(255,204,102,.35); color: var(--warn);">{{ open }} {{ "riga" if open == 1 else "righe" }} senza categoria o progetto.</div><br/>{% endif %}
   <div class="help">Netto <b>{{ net|dec(2) }} {{ doc.currency }}</b>{% if doc.currency != "EUR" %} = <b>{{ eur|dec(2) }} EUR</b> al cambio {{ doc.rate_to_eur|dec(8) }}{% endif %}, di cui spedizione e dazi {{ doc.extra_cost|dec(2) }}{% if doc.vat_amount is not none %}; IVA {{ doc.vat_amount|dec(2) }}{% endif %}.
     Pagata: {{ doc.paid_on or "no" }}. Allo studio: {{ doc.sent_on or "non ancora consegnata" }}.</div>
-  <div class="help">{{ regimes[doc.vat_regime] }}.{% if deadline %} Di norma serve un TD18 entro il <b>{{ deadline }}</b>: conferma con lo studio.{% endif %}</div>
+  <div class="help">{{ regimes[doc.vat_regime] }}.{% if deadline %} Di norma serve un TD18 entro il <b>{{ deadline }}</b>: conferma con lo studio.{% endif %}{% if doc.vat_regime == "EXTRA_UE_BENI" %} Dazi e IVA non sono qui: arrivano con la bolletta doganale o la fattura del corriere.{% endif %}</div>
   {% if doc.file_ref %}<div class="help">File: {{ doc.file_ref }}</div>{% endif %}
   <div class="row" style="margin-top:8px">{% for f in files %}{% if f.content is not none %}<a class="btn" href="/purchases/files/{{ f.id }}">⬇ {{ f.filename }}</a>{% endif %}{% endfor %}
     <form method="post" action="/purchases/files" enctype="multipart/form-data" class="row"><input type="hidden" name="document" value="{{ doc.id }}"><input type="file" name="files" aria-label="File da allegare" required><button class="btn">Allega</button></form></div>

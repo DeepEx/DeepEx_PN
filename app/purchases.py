@@ -21,10 +21,10 @@ import mailbox_reader
 from auth import get_user
 from bom import document_types
 from db import get_db
-from models import ExchangeRate, MailState, PartNumber, PurchaseDocument, PurchaseFile, PurchaseLine, PurchaseTag, Supplier
+from models import MailState, PartNumber, PurchaseDocument, PurchaseFile, PurchaseLine, PurchaseTag, Supplier
 from numbers_it import parse_number, parse_positive
 from purchase_import import ParsedLine, parse_order_table
-from purchase_inbox import MAX_FILE, WAITING, store_file, suggest_tags
+from purchase_inbox import MAX_FILE, WAITING, find_rate, store_file, suggest_tags
 from web import templates
 
 router = APIRouter()
@@ -187,10 +187,10 @@ def _read_header(db: Session, form, doc: PurchaseDocument) -> None:
     else:
         rate = parse_positive(form.get("rate_to_eur"), "Cambio", allow_zero=False)
         if rate is None:
-            saved = db.get(ExchangeRate, currency)
-            if saved is None:
-                raise ValueError(f"Cambio: scrivi quanti EUR vale 1 {currency}, oppure inseriscilo nella pagina Cambi.")
-            rate = saved.rate_to_eur
+            found = find_rate(db, currency, doc_date)
+            if found is None:
+                raise ValueError(f"Cambio: non lo trovo. Scrivi quanti EUR vale 1 {currency}, oppure inseriscilo nella pagina Cambi.")
+            rate = found[0]
         rate = rate.quantize(Decimal("0.00000001"))
         if not 0 < rate < 10**10:
             raise ValueError("Cambio: valore fuori intervallo.")
