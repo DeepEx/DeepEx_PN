@@ -13,7 +13,7 @@ import folder_reader
 from invoice_pdf import parse_invoice
 from invoice_xml import NotAnExpense, parse_fattura
 from models import PurchaseDocument, PurchaseFile, Supplier
-from purchase_inbox import retry_waiting
+from purchase_inbox import link_suppliers, retry_waiting
 from purchases import doc_eur
 from test_inbox import TEXT, fake_pdf, files, pdf  # noqa: F401
 from test_purchases import create, shop  # noqa: F401
@@ -173,3 +173,49 @@ def test_waiting_files_are_read_again_after_a_fix(shop, monkeypatch):
 
 def test_digikey_triangular_sale():
     assert parse_invoice(TEXT.replace("ART. 138 E ALL'ART. 194", "ART. 141 E ALL'ART. 197")).vat_regime == "UE_BENI"
+
+
+SEAT = "</DatiAnagrafici><Sede><Indirizzo>Via Prova</Indirizzo><NumeroCivico>1</NumeroCivico><CAP>00100</CAP><Comune>Roma</Comune><Nazione>IT</Nazione></Sede></CedentePrestatore>"
+
+
+def with_seat(data):
+    return data.replace(b"</DatiAnagrafici></CedentePrestatore>", SEAT.encode())
+
+
+def suppliers(engine):
+    with Session(engine) as db:
+        return [(s.name, s.piva, s.indirizzo) for s in db.query(Supplier).order_by(Supplier.id)]
+
+
+def test_supplier_is_created_once_and_shows_its_spending(shop):
+    c, e = shop
+    other = with_seat(SIMPLE.replace(b"FT 1/26", b"FT 2/26").replace(b"Officina Prova S.r.l.", b"OFFICINA NUOVO NOME"))
+    c.post("/purchases/files", files=[("files", ("a.xml", with_seat(SIMPLE))), ("files", ("b.xml", other))])
+    assert suppliers(e) == [("Officina Prova S.r.l.", SELLER, "Via Prova 1")]
+    with Session(e) as db:
+        sid = db.query(Supplier).one().id
+    page = c.get(f"/suppliers/{sid}").text
+    assert "FT 1/26" in page and "FT 2/26" in page and "200" in page
+    assert f'href="/suppliers/{sid}"' in c.get("/purchases/1").text
+
+
+def test_supplier_data_written_by_hand_is_kept(shop):
+    c, e = shop
+    with Session(e) as db:
+        db.add_all([Supplier(name="Officina Prova", piva="11111111111"), Supplier(name="Officina Prova srl", indirizzo="Via Mia")])
+        db.commit()
+    c.post("/purchases/files", files=[("files", ("a.xml", with_seat(SIMPLE)))])
+    assert suppliers(e) == [("Officina Prova", "11111111111", None), ("Officina Prova srl", SELLER, "Via Mia")]
+
+
+def test_old_expenses_get_their_supplier(shop):
+    c, e = shop
+    c.post("/purchases/files", files=[("files", ("a.xml", with_seat(SIMPLE)))])
+    create(c, counterparty="Imposte", number="", kind="ALTRO", line_description="x", declared_net="5")
+    with Session(e) as db:
+        db.query(PurchaseDocument).update({"supplier_id": None})
+        db.query(Supplier).delete()
+        db.commit()
+        assert link_suppliers(db) == 1 and link_suppliers(db) == 0
+        assert [bool(d.supplier_id) for d in db.query(PurchaseDocument).order_by(PurchaseDocument.id)] == [True, False]
+    assert suppliers(e) == [("Officina Prova S.r.l.", SELLER, "Via Prova 1")]

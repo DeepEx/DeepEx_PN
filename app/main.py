@@ -33,7 +33,7 @@ from models import Abbreviation, PartNumber
 from fastapi.responses import JSONResponse
 
 from api_v1 import router as api_v1_router
-from purchases import LoginRequired, login_redirect, pn_purchases, router as purchases_router, seed_tags
+from purchases import LoginRequired, login_redirect, pn_purchases, router as purchases_router, seed_tags, supplier_spending
 from web import templates
 import mailbox_reader
 
@@ -454,7 +454,7 @@ def supplier_detail(request: Request, supplier_id: int, db: Session = Depends(ge
 
     return templates.TemplateResponse(
         "supplier_detail.html",
-        {"request": request, "user": user, "s": s, "error": None}
+        {"request": request, "user": user, "s": s, "error": None, "spending": supplier_spending(db, supplier_id)}
     )
 
 @app.post("/suppliers/{supplier_id}")

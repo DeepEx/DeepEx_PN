@@ -33,6 +33,7 @@ class ParsedInvoice:
     vat_amount: Decimal | None = None
     note: str | None = None
     supplier_vat: str | None = None
+    supplier_data: dict[str, str] | None = None  # indirizzo, cap, citta, nazione
 
 
 def pdf_text(data: bytes) -> str:

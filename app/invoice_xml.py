@@ -55,6 +55,15 @@ def _vat_id(party) -> str:
     return _digits(_text(party, "DatiAnagrafici/IdFiscaleIVA/IdCodice"))
 
 
+def _address(seller) -> dict[str, str]:
+    seat = seller.find("Sede")
+    if seat is None:
+        return {}
+    street = f"{_text(seat, 'Indirizzo')} {_text(seat, 'NumeroCivico')}".strip()
+    found = {"indirizzo": street[:250], "cap": _text(seat, "CAP")[:20], "citta": _text(seat, "Comune")[:120], "nazione": _text(seat, "Nazione")[:80]}
+    return {k: v for k, v in found.items() if v}
+
+
 def parse_fattura(data: bytes) -> ParsedInvoice | None:
     """None se l'XML non e una fattura elettronica."""
     root = _tree(data)
@@ -125,4 +134,4 @@ def parse_fattura(data: bytes) -> ParsedInvoice | None:
     if fund:
         notes.append(f"Contributo cassa previdenziale {fund} EUR, ripartito sulle righe.")
     return ParsedInvoice(name[:200], number[:80], day, "ITALIA", lines, fund, net, _text(general, "Divisa") or "EUR",
-                         kind=KINDS[kind], vat_amount=vat, note=" ".join(dict.fromkeys(notes)) or None, supplier_vat=_vat_id(seller) or None)
+                         kind=KINDS[kind], vat_amount=vat, note=" ".join(dict.fromkeys(notes)) or None, supplier_vat=_vat_id(seller) or None, supplier_data=_address(seller))
