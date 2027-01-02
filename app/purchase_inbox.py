@@ -38,6 +38,14 @@ def _existing(db: Session, inv: ParsedInvoice) -> PurchaseDocument | None:
     return next((d for d in same if _key(d.counterparty).startswith(_key(inv.supplier)) and d.doc_date.year == inv.doc_date.year), None)
 
 
+def _lookalike(db: Session, inv: ParsedInvoice) -> PurchaseDocument | None:
+    """Stesso fornitore, data e importo ma altro numero: quasi sempre la stessa spesa scritta a mano."""
+    same = db.query(PurchaseDocument).filter_by(doc_date=inv.doc_date, kind="FATTURA", currency="EUR").order_by(PurchaseDocument.id)
+    return next((d for d in same if _key(d.counterparty).startswith(_key(inv.supplier))
+                 and sum(l.amount for l in d.lines) + d.extra_cost == inv.total
+                 and not db.query(PurchaseFile.id).filter_by(document_id=d.id).first()), None)
+
+
 def suggest_tags(db: Session, doc: PurchaseDocument) -> None:
     """Categoria e progetto come l'ultima volta per lo stesso articolo; altrimenti quelli del
     fornitore, ma solo se sono sempre stati gli stessi."""
@@ -98,6 +106,9 @@ def store_file(db: Session, *, filename: str, content: bytes | None, source: str
                 row.message = "Fornitore non ancora riconosciuto: da registrare a mano."
             elif found := _existing(db, inv):
                 row.document_id, row.status, row.message = found.id, "REGISTRATO", "Collegato alla fattura già registrata."
+            elif found := _lookalike(db, inv):
+                row.document_id, row.status = found.id, "DA_CONTROLLARE"
+                row.message = f"Stessa data e stesso importo del file, che però ha il numero {inv.number}: correggilo da Modifica dati."
             else:
                 with db.begin_nested():
                     doc = _register(db, inv, received, who)

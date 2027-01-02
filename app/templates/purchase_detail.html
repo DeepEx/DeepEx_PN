@@ -13,7 +13,7 @@
   </div>
   {% if error %}<div class="pill" style="border-color: rgba(255,79,109,.35); color: var(--danger);">{{ error }}{% if form %} Nessuna modifica salvata.{% endif %}</div><br/>{% endif %}
   {% if message %}<div class="pill">{{ message }}</div><br/>{% endif %}
-  {% if review %}<div class="row"><div class="pill" style="border-color: rgba(51,209,122,.35); color: var(--ok);">Registrata in automatico dal file: controlla righe, categoria e progetto.</div>
+  {% if review %}<div class="row"><div class="pill" style="border-color: rgba(51,209,122,.35); color: var(--ok);">{{ review.message or "Registrata in automatico dal file: controlla righe, categoria e progetto." }}</div>
     <form method="post" action="/purchases/{{ doc.id }}/confirm" style="margin:0"><button class="btn primary">Conferma</button></form></div><br/>{% endif %}
   {% if mismatch %}<div class="pill" style="border-color: rgba(255,204,102,.35); color: var(--warn);">Righe e spese fanno {{ net|dec(2) }}, ma l'imponibile scritto è {{ doc.declared_net|dec(2) }} {{ doc.currency }}.</div><br/>{% endif %}
   {% if open %}<div class="pill" style="border-color: rgba(255,204,102,.35); color: var(--warn);">{{ open }} {{ "riga" if open == 1 else "righe" }} senza categoria o progetto.</div><br/>{% endif %}

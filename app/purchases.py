@@ -489,7 +489,7 @@ def _detail_page(request, db, user, doc, error=None, message=None, form=None, st
     files = db.query(PurchaseFile).filter_by(document_id=doc.id).order_by(PurchaseFile.id).all()
     return templates.TemplateResponse("purchase_detail.html", {
         "request": request, "user": user, "doc": doc, "error": error, "message": message, "form": form,
-        "files": files, "review": any(f.status == "DA_CONTROLLARE" for f in files),
+        "files": files, "review": next((f for f in files if f.status == "DA_CONTROLLARE"), None),
         "rows": [{"line": l, "eur": line_eur(doc, l)} for l in doc.lines], "net": net, "eur": doc_eur(doc),
         "mismatch": doc.declared_net is not None and doc.declared_net != net, "deadline": td18_deadline(doc),
         "open": sum(is_open(l) for l in doc.lines), "kinds": KINDS, "regimes": REGIMES,

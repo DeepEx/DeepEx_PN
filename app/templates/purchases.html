@@ -21,7 +21,7 @@
     <tr>
       <td>{{ f.received_date }}</td>
       <td>{{ f.filename }}{% if f.subject %}<div class="help">{{ f.subject }}</div>{% endif %}</td><td>{{ f.sender or "caricato a mano" }}</td>
-      <td>{% if f.status == "DA_CONTROLLARE" %}<span class="badge rilasciato">Registrata, da confermare</span>{% else %}{{ f.message or "Da registrare" }}{% endif %}</td>
+      <td>{% if f.status == "DA_CONTROLLARE" %}<span class="badge rilasciato">{{ "Possibile doppione, da controllare" if f.message else "Registrata, da confermare" }}</span>{% else %}{{ f.message or "Da registrare" }}{% endif %}</td>
       <td><div class="row" style="justify-content:flex-end; gap:6px">
         {% if f.status == "DA_CONTROLLARE" %}<a class="btn primary" href="/purchases/{{ f.document_id }}">Controlla</a>
         {% else %}<a class="btn primary" href="/purchases/new?file={{ f.id }}">Registra</a>{% if f.id in downloadable %}<a class="btn" href="/purchases/files/{{ f.id }}">Scarica</a>{% endif %}
