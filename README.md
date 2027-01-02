@@ -101,6 +101,8 @@ Serve a sapere quanto si spende e per che cosa: non è la contabilità ufficiale
   creato in anagrafica; i campi già compilati non cambiano. La sua scheda mostra le spese.
 - **Cartella**: con `PN_FOLDER` l'app legge una cartella montata in sola lettura, sottocartelle
   comprese. Registra ciò che riconosce e mostra i nomi dei PDF rimasti fuori.
+- **Conferma veloce**: assegnata una fattura, le altre dello stesso fornitore ancora da confermare si
+  compilano da sole; «Conferma le già assegnate» le chiude insieme.
 - **Categoria e progetto** vengono proposti in base agli acquisti precedenti dello stesso fornitore.
 - **File**: PDF e allegati stanno nel database (massimo 15 MB l'uno), quindi entrano nel backup.
 

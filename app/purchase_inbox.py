@@ -115,13 +115,15 @@ def _lookalike(db: Session, inv: ParsedInvoice) -> PurchaseDocument | None:
 
 def suggest_tags(db: Session, doc: PurchaseDocument) -> None:
     """Categoria e progetto come l'ultima volta per lo stesso articolo; altrimenti quelli del
-    fornitore, ma solo se sono sempre stati gli stessi."""
+    fornitore, ma solo se sono sempre stati gli stessi. Le righe gia assegnate non cambiano."""
     past = (db.query(PurchaseLine).join(PurchaseLine.document)
             .filter(func.lower(PurchaseDocument.counterparty) == doc.counterparty.lower(), PurchaseLine.document_id != doc.id,
                     PurchaseLine.category_id.isnot(None), PurchaseLine.project_id.isnot(None))
             .order_by(PurchaseDocument.doc_date.desc(), PurchaseLine.id.desc()).all())
     pairs = {(p.category_id, p.project_id) for p in past}
     for line in doc.lines:
+        if line.category_id or line.project_id or line.pn:
+            continue
         code = line.mpn or line.description
         seen = next((p for p in past if (p.mpn or p.description) == code), None)
         if seen:
@@ -130,6 +132,19 @@ def suggest_tags(db: Session, doc: PurchaseDocument) -> None:
                 line.pn, line.pn_use = seen.pn, seen.pn_use
         elif len(pairs) == 1:
             line.category_id, line.project_id = next(iter(pairs))
+
+
+def spread_tags(db: Session, doc: PurchaseDocument) -> int:
+    """Dopo l'assegnazione di una fattura compila le altre dello stesso fornitore ancora da confermare."""
+    others = (db.query(PurchaseDocument).join(PurchaseFile, PurchaseFile.document_id == PurchaseDocument.id)
+              .filter(PurchaseFile.status == "DA_CONTROLLARE", PurchaseDocument.id != doc.id,
+                      func.lower(PurchaseDocument.counterparty) == doc.counterparty.lower()).order_by(PurchaseDocument.id).all())
+    filled = 0
+    for other in others:
+        before = [(l.category_id, l.project_id) for l in other.lines]
+        suggest_tags(db, other)
+        filled += before != [(l.category_id, l.project_id) for l in other.lines]
+    return filled
 
 
 def _register(db: Session, inv: ParsedInvoice, received: date, who: str) -> PurchaseDocument:

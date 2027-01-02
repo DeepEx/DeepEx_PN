@@ -25,7 +25,7 @@ from db import get_db
 from models import MailState, PartNumber, PurchaseDocument, PurchaseFile, PurchaseLine, PurchaseTag, Supplier
 from numbers_it import parse_number, parse_positive
 from purchase_import import ParsedLine, parse_order_table
-from purchase_inbox import MAX_FILE, WAITING, find_rate, store_file, suggest_tags
+from purchase_inbox import MAX_FILE, WAITING, find_rate, spread_tags, store_file, suggest_tags
 from web import templates
 
 router = APIRouter()
@@ -106,6 +106,12 @@ def td18_deadline(doc: PurchaseDocument) -> date | None:
         return None
     d = doc.received_date
     return date(d.year + d.month // 12, d.month % 12 + 1, 15)
+
+
+def _ready(doc: PurchaseDocument, file: PurchaseFile) -> bool:
+    """Si puo confermare senza aprirla: nessun avviso, righe assegnate, totale uguale al documento."""
+    return (not file.message and bool(doc.lines) and all(l.category_id and l.project_id for l in doc.lines)
+            and (doc.declared_net is None or lines_total(doc) + doc.extra_cost == doc.declared_net))
 
 
 def supplier_spending(db: Session, supplier_id: int) -> dict:
@@ -286,12 +292,14 @@ def purchases_list(request: Request, year: str = "", q: str = "", todo: str = ""
     selected, years = _period(year, db)
     waiting = db.query(PurchaseFile).filter(PurchaseFile.status.in_(WAITING)).order_by(PurchaseFile.id).all()
     review = {f.document_id for f in waiting if f.document_id}
+    found = {d.id: {"doc": d, "eur": doc_eur(d)} for d in db.query(PurchaseDocument).filter(PurchaseDocument.id.in_(review))} if review else {}
+    ready = {f.id for f in waiting if f.status == "DA_CONTROLLARE" and f.document_id in found and _ready(found[f.document_id]["doc"], f)}
     rows = [{"doc": d, "eur": doc_eur(d), "open": sum(is_open(l) for l in d.lines),
              "deadline": td18_deadline(d) if d.sent_on is None else None, "review": d.id in review} for d in _filtered(db, selected, q, todo)]
     return templates.TemplateResponse("purchases.html", {
         "request": request, "user": user, "rows": rows, "years": years, "year": selected, "q": q, "todo": todo,
         "downloadable": {i for (i,) in db.query(PurchaseFile.id).filter(PurchaseFile.status.in_(WAITING), PurchaseFile.content.isnot(None))},
-        "waiting": waiting, "mail": _mail_status(db), "folder": folder_reader.state if folder_reader.folder() else None, "message": msg or None, "error": err or None,
+        "waiting": waiting, "found": found, "ready": ready, "mail": _mail_status(db), "folder": folder_reader.state if folder_reader.folder() else None, "message": msg or None, "error": err or None,
         "total": sum((r["eur"] for r in rows), Decimal(0)), "kinds": KINDS})
 
 
@@ -517,6 +525,17 @@ def purchase_detail(doc_id: int, request: Request, msg: str = "", err: str = "",
     return _detail_page(request, db, user, doc, message=msg or None, error=err or None)
 
 
+@router.post("/purchases/confirm-assigned")
+def purchase_confirm_assigned(user: str = Depends(page_user), db: Session = Depends(get_db)):
+    """Conferma i documenti in attesa che hanno tutte le righe assegnate e i conti che tornano."""
+    done = 0
+    for row in db.query(PurchaseFile).filter_by(status="DA_CONTROLLARE").filter(PurchaseFile.document_id.isnot(None)).all():
+        if _ready(db.get(PurchaseDocument, row.document_id), row):
+            row.status, done = "REGISTRATO", done + 1
+    db.commit()
+    return RedirectResponse("/purchases?msg=" + quote(f"Spese confermate: {done}."), status_code=303)
+
+
 @router.post("/purchases/{doc_id}/confirm")
 def purchase_confirm(doc_id: int, user: str = Depends(page_user), db: Session = Depends(get_db)):
     """Conferma un documento registrato in automatico."""
@@ -564,8 +583,15 @@ def purchase_assign(doc_id: int, request: Request, user: str = Depends(page_user
     except ValueError as e:
         db.rollback()
         return _detail_page(request, db, user, db.get(PurchaseDocument, doc_id), error=str(e), form=form, status_code=400)
+    db.flush()
+    filled = spread_tags(db, doc)
+    done = "Righe salvate."
+    if filled:
+        done += f" Compilate anche {filled} fatture dello stesso fornitore, da confermare." if filled > 1 else " Compilata anche un'altra fattura dello stesso fornitore, da confermare."
+    if "confirm" in form:
+        db.query(PurchaseFile).filter_by(document_id=doc_id, status="DA_CONTROLLARE").update({"status": "REGISTRATO"})
     db.commit()
-    return RedirectResponse(f"/purchases/{doc_id}?msg=" + quote("Righe salvate."), status_code=303)
+    return RedirectResponse(("/purchases" if "confirm" in form else f"/purchases/{doc_id}") + "?msg=" + quote(done), status_code=303)
 
 
 @router.post("/purchases/{doc_id}/lines")
