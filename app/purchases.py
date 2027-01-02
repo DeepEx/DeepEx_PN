@@ -17,6 +17,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload, selectinload
 
+import folder_reader
 import mailbox_reader
 from auth import get_user
 from bom import document_types
@@ -279,7 +280,7 @@ def purchases_list(request: Request, year: str = "", q: str = "", todo: str = ""
     return templates.TemplateResponse("purchases.html", {
         "request": request, "user": user, "rows": rows, "years": years, "year": selected, "q": q, "todo": todo,
         "downloadable": {i for (i,) in db.query(PurchaseFile.id).filter(PurchaseFile.status.in_(WAITING), PurchaseFile.content.isnot(None))},
-        "waiting": waiting, "mail": _mail_status(db), "message": msg or None, "error": err or None,
+        "waiting": waiting, "mail": _mail_status(db), "folder": folder_reader.state if folder_reader.folder() else None, "message": msg or None, "error": err or None,
         "total": sum((r["eur"] for r in rows), Decimal(0)), "kinds": KINDS})
 
 
@@ -395,7 +396,7 @@ def file_discard(file_id: int, user: str = Depends(page_user), db: Session = Dep
 @router.post("/purchases/mail/check")
 def mail_check(user: str = Depends(page_user)):
     mailbox_reader.wake.set()
-    return RedirectResponse("/purchases?msg=" + quote("Controllo della posta avviato: ricarica la pagina tra qualche secondo."), status_code=303)
+    return RedirectResponse("/purchases?msg=" + quote("Controllo avviato: ricarica la pagina tra qualche secondo."), status_code=303)
 
 
 @router.get("/purchases/report", response_class=HTMLResponse)

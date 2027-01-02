@@ -29,6 +29,10 @@ class ParsedInvoice:
     extra_cost: Decimal
     total: Decimal
     currency: str = "EUR"
+    kind: str = "FATTURA"
+    vat_amount: Decimal | None = None
+    note: str | None = None
+    supplier_vat: str | None = None
 
 
 def pdf_text(data: bytes) -> str:
