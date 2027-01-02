@@ -1,4 +1,4 @@
-from sqlalchemy import String, Integer, DateTime, Date, ForeignKey, Numeric, UniqueConstraint, Text
+from sqlalchemy import BigInteger, LargeBinary, String, Integer, DateTime, Date, ForeignKey, Numeric, UniqueConstraint, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 from sqlalchemy import Boolean, false
@@ -206,6 +206,35 @@ class PurchaseLine(Base):
     document: Mapped["PurchaseDocument"] = relationship("PurchaseDocument", back_populates="lines")
     category: Mapped["PurchaseTag | None"] = relationship("PurchaseTag", foreign_keys=[category_id])
     project: Mapped["PurchaseTag | None"] = relationship("PurchaseTag", foreign_keys=[project_id])
+
+
+class PurchaseFile(Base):
+    """File di una spesa, arrivato dalla posta o caricato a mano, conservato com'e."""
+    __tablename__ = "purchase_files"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    content: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)  # None: mail senza allegato utile
+    source: Mapped[str] = mapped_column(String(10), nullable=False)            # POSTA o MANUALE
+    sender: Mapped[str | None] = mapped_column(String(300))
+    subject: Mapped[str | None] = mapped_column(String(300))
+    received_date: Mapped[date] = mapped_column(Date, nullable=False)
+    # DA_REGISTRARE: nessun documento. DA_CONTROLLARE: documento creato in automatico. REGISTRATO, SCARTATO.
+    status: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    message: Mapped[str | None] = mapped_column(String(500))
+    document_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("purchase_documents.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MailState(Base):
+    """Fino a quale messaggio si e letta la casella delle fatture, ed esito dell'ultimo controllo."""
+    __tablename__ = "mail_state"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
+    uidvalidity: Mapped[int | None] = mapped_column(BigInteger)
+    last_uid: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    last_ok: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(String(300))
 
 
 class PNWriteRequest(Base):

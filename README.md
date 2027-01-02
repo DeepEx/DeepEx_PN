@@ -89,7 +89,12 @@ Serve a sapere quanto si spende e per che cosa: non è la contabilità ufficiale
   fissato sul documento. Nessuna spesa modifica il costo standard di un P/N.
 - **Scadenza TD18**: per la merce UE è il 15 del mese dopo la ricezione. È un promemoria,
   la conferma spetta allo studio contabile.
-- **File**: il PDF non viene caricato, si annota solo dove si trova.
+- **Posta**: con `PN_MAIL_USER` e `PN_MAIL_PASSWORD` l'app legge ogni 15 minuti la casella delle
+  fatture (IMAP, sola lettura: nessuna mail viene segnata, spostata o cancellata). Le fatture
+  DigiKey UE in euro si registrano da sole e restano da confermare; gli altri file compaiono
+  in **In arrivo**, da registrare a mano. Se la lettura si ferma, la pagina lo segnala.
+- **Categoria e progetto** vengono proposti in base agli acquisti precedenti dello stesso fornitore.
+- **File**: PDF e allegati stanno nel database (massimo 15 MB l'uno), quindi entrano nel backup.
 
 Il repository è pubblico: fatture e prezzi reali stanno solo nel database, mai nei test.
 

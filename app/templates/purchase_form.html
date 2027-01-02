@@ -5,6 +5,7 @@
   {% if error %}<div class="pill" style="border-color: rgba(255,79,109,.35); color: var(--danger);">{{ error }}</div><br/>{% endif %}
   <form method="post" action="{{ '/purchases/%d/edit' % doc.id if doc else '/purchases/new' }}">
     {% if not doc %}
+    {% if file %}<input type="hidden" name="file" value="{{ file.id }}"><div class="pill">File: {{ file.filename }}{% if file.content is not none %} · <a href="/purchases/files/{{ file.id }}">scarica</a>{% endif %}</div><br/><br/>{% endif %}
     <div class="field"><label>Righe dell'ordine: copia la tabella da DigiKey, intestazione compresa</label>
       <textarea name="pasted" rows="6" class="mono">{{ v.pasted }}</textarea></div>
     <div class="field" style="margin-top:10px"><label>Oppure, per una spesa semplice: che cosa hai pagato</label>

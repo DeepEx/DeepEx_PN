@@ -8,7 +8,7 @@ import csv
 import io
 import re
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from urllib.parse import quote
 
@@ -17,12 +17,14 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload, selectinload
 
+import mailbox_reader
 from auth import get_user
 from bom import document_types
 from db import get_db
-from models import ExchangeRate, PartNumber, PurchaseDocument, PurchaseLine, PurchaseTag, Supplier
+from models import ExchangeRate, MailState, PartNumber, PurchaseDocument, PurchaseFile, PurchaseLine, PurchaseTag, Supplier
 from numbers_it import parse_number, parse_positive
 from purchase_import import ParsedLine, parse_order_table
+from purchase_inbox import MAX_FILE, WAITING, store_file, suggest_tags
 from web import templates
 
 router = APIRouter()
@@ -267,25 +269,51 @@ def _filtered(db: Session, year: int | None, q: str, todo: str) -> list[Purchase
 
 
 @router.get("/purchases", response_class=HTMLResponse)
-def purchases_list(request: Request, year: str = "", q: str = "", todo: str = "",
+def purchases_list(request: Request, year: str = "", q: str = "", todo: str = "", msg: str = "", err: str = "",
                    user: str = Depends(page_user), db: Session = Depends(get_db)):
     selected, years = _period(year, db)
+    waiting = db.query(PurchaseFile).filter(PurchaseFile.status.in_(WAITING)).order_by(PurchaseFile.id).all()
+    review = {f.document_id for f in waiting if f.document_id}
     rows = [{"doc": d, "eur": doc_eur(d), "open": sum(is_open(l) for l in d.lines),
-             "deadline": td18_deadline(d) if d.sent_on is None else None} for d in _filtered(db, selected, q, todo)]
+             "deadline": td18_deadline(d) if d.sent_on is None else None, "review": d.id in review} for d in _filtered(db, selected, q, todo)]
     return templates.TemplateResponse("purchases.html", {
         "request": request, "user": user, "rows": rows, "years": years, "year": selected, "q": q, "todo": todo,
+        "downloadable": {i for (i,) in db.query(PurchaseFile.id).filter(PurchaseFile.status.in_(WAITING), PurchaseFile.content.isnot(None))},
+        "waiting": waiting, "mail": _mail_status(db), "message": msg or None, "error": err or None,
         "total": sum((r["eur"] for r in rows), Decimal(0)), "kinds": KINDS})
+
+
+def _mail_status(db: Session) -> dict:
+    """Quello che serve a video per accorgersi se la lettura della posta si e fermata."""
+    cfg = mailbox_reader.settings()
+    if cfg is None:
+        return {"on": False}
+    state = db.query(MailState).filter_by(account=cfg["user"]).first()
+    last = state.last_ok if state else None
+    if last is not None and last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)
+    return {"on": True, "error": state.last_error if state else None,
+            "ago": None if last is None else int((datetime.now(timezone.utc) - last) / timedelta(minutes=1))}
+
+
+def _waiting_file(db: Session, raw) -> PurchaseFile | None:
+    raw = str(raw or "")
+    row = db.get(PurchaseFile, int(raw)) if raw.isdecimal() else None
+    return row if row is not None and row.status == "DA_REGISTRARE" else None
 
 
 def _form_page(request, db, user, doc, values, error=None, status_code=200):
     return templates.TemplateResponse("purchase_form.html", {
-        "request": request, "user": user, "doc": doc, "v": values, "error": error, "kinds": KINDS, "regimes": REGIMES,
+        "request": request, "user": user, "doc": doc, "v": values, "error": error, "file": _waiting_file(db, values.get("file")), "kinds": KINDS, "regimes": REGIMES,
         "suppliers": db.query(Supplier.name).order_by(Supplier.name).all()}, status_code=status_code)
 
 
 @router.get("/purchases/new", response_class=HTMLResponse)
-def purchase_new(request: Request, user: str = Depends(page_user), db: Session = Depends(get_db)):
-    return _form_page(request, db, user, None, {"kind": "FATTURA", "vat_regime": "ITALIA", "currency": "EUR"})
+def purchase_new(request: Request, file: str = "", user: str = Depends(page_user), db: Session = Depends(get_db)):
+    values = {"kind": "FATTURA", "vat_regime": "ITALIA", "currency": "EUR"}
+    if row := _waiting_file(db, file):
+        values |= {"file": str(row.id), "received_date": row.received_date}
+    return _form_page(request, db, user, None, values)
 
 
 @router.post("/purchases/new")
@@ -313,8 +341,61 @@ def purchase_create(request: Request, user: str = Depends(page_user), form=Depen
         db.rollback()
         return _form_page(request, db, user, None, form, str(e), 400)
     db.add(doc)
+    db.flush()
+    suggest_tags(db, doc)
+    if row := _waiting_file(db, form.get("file")):
+        row.document_id, row.status, row.message = doc.id, "REGISTRATO", None
     db.commit()
     return RedirectResponse(f"/purchases/{doc.id}", status_code=303)
+
+
+@router.post("/purchases/files")
+def files_upload(user: str = Depends(page_user), form=Depends(form_data), db: Session = Depends(get_db)):
+    """Carica uno o piu file. Con «document» li allega a quel documento, altrimenti prova a riconoscerli."""
+    raw = str(form.get("document") or "")
+    doc = db.get(PurchaseDocument, int(raw)) if raw.isdecimal() else None
+    back = f"/purchases/{doc.id}" if doc else "/purchases"
+    done = []
+    try:
+        for upload in form.getlist("files"):
+            if not getattr(upload, "filename", None):
+                continue
+            data = upload.file.read(MAX_FILE + 1)
+            if len(data) > MAX_FILE or not data:
+                raise ValueError(f"{upload.filename}: file vuoto o oltre 15 MB.")
+            done.append(store_file(db, filename=upload.filename, content=data, source="MANUALE", received=date.today(), who=user, document=doc))
+        if not done:
+            raise ValueError("Scegli almeno un file.")
+    except ValueError as e:
+        db.rollback()
+        return RedirectResponse(f"{back}?err=" + quote(str(e)), status_code=303)
+    if len(done) == 1 and done[0].document_id:
+        back = f"/purchases/{done[0].document_id}"
+    return RedirectResponse(f"{back}?msg=" + quote(f"File salvati: {len(done)}."), status_code=303)
+
+
+@router.get("/purchases/files/{file_id}")
+def file_download(file_id: int, user: str = Depends(page_user), db: Session = Depends(get_db)):
+    row = db.get(PurchaseFile, file_id)
+    if row is None or row.content is None:
+        return RedirectResponse("/purchases", status_code=303)
+    # sempre come download: il contenuto arriva da fuori e non deve essere eseguito nella pagina
+    return Response(row.content, media_type="application/octet-stream", headers={
+        "Content-Disposition": "attachment; filename*=UTF-8''" + quote(row.filename, safe=""), "X-Content-Type-Options": "nosniff"})
+
+
+@router.post("/purchases/files/{file_id}/discard")
+def file_discard(file_id: int, user: str = Depends(page_user), db: Session = Depends(get_db)):
+    if row := _waiting_file(db, file_id):
+        row.status = "SCARTATO"  # resta conservato, sparisce solo dall'elenco
+        db.commit()
+    return RedirectResponse("/purchases", status_code=303)
+
+
+@router.post("/purchases/mail/check")
+def mail_check(user: str = Depends(page_user)):
+    mailbox_reader.wake.set()
+    return RedirectResponse("/purchases?msg=" + quote("Controllo della posta avviato: ricarica la pagina tra qualche secondo."), status_code=303)
 
 
 @router.get("/purchases/report", response_class=HTMLResponse)
@@ -405,8 +486,10 @@ def tag_delete(tag_id: int, user: str = Depends(page_user), db: Session = Depend
 
 def _detail_page(request, db, user, doc, error=None, message=None, form=None, status_code=200):
     net = lines_total(doc) + doc.extra_cost
+    files = db.query(PurchaseFile).filter_by(document_id=doc.id).order_by(PurchaseFile.id).all()
     return templates.TemplateResponse("purchase_detail.html", {
         "request": request, "user": user, "doc": doc, "error": error, "message": message, "form": form,
+        "files": files, "review": any(f.status == "DA_CONTROLLARE" for f in files),
         "rows": [{"line": l, "eur": line_eur(doc, l)} for l in doc.lines], "net": net, "eur": doc_eur(doc),
         "mismatch": doc.declared_net is not None and doc.declared_net != net, "deadline": td18_deadline(doc),
         "open": sum(is_open(l) for l in doc.lines), "kinds": KINDS, "regimes": REGIMES,
@@ -415,11 +498,19 @@ def _detail_page(request, db, user, doc, error=None, message=None, form=None, st
 
 
 @router.get("/purchases/{doc_id}", response_class=HTMLResponse)
-def purchase_detail(doc_id: int, request: Request, msg: str = "", user: str = Depends(page_user), db: Session = Depends(get_db)):
+def purchase_detail(doc_id: int, request: Request, msg: str = "", err: str = "", user: str = Depends(page_user), db: Session = Depends(get_db)):
     doc = db.get(PurchaseDocument, doc_id)
     if not doc:
         return RedirectResponse("/purchases", status_code=303)
-    return _detail_page(request, db, user, doc, message=msg or None)
+    return _detail_page(request, db, user, doc, message=msg or None, error=err or None)
+
+
+@router.post("/purchases/{doc_id}/confirm")
+def purchase_confirm(doc_id: int, user: str = Depends(page_user), db: Session = Depends(get_db)):
+    """Conferma un documento registrato in automatico."""
+    db.query(PurchaseFile).filter_by(document_id=doc_id, status="DA_CONTROLLARE").update({"status": "REGISTRATO"})
+    db.commit()
+    return RedirectResponse("/purchases", status_code=303)
 
 
 @router.post("/purchases/{doc_id}/assign")
@@ -528,6 +619,8 @@ def purchase_edit(doc_id: int, request: Request, user: str = Depends(page_user),
 def purchase_delete(doc_id: int, user: str = Depends(page_user), db: Session = Depends(get_db)):
     doc = db.get(PurchaseDocument, doc_id)
     if doc:
+        # il file resta e torna tra quelli da registrare
+        db.query(PurchaseFile).filter_by(document_id=doc_id).update({"document_id": None, "status": "DA_REGISTRARE", "message": "Il documento registrato è stato eliminato."})
         db.delete(doc)
         db.commit()
     return RedirectResponse("/purchases", status_code=303)
