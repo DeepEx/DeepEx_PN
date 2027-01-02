@@ -92,7 +92,8 @@ Serve a sapere quanto si spende e per che cosa: non è la contabilità ufficiale
   la conferma spetta allo studio contabile.
 - **Posta**: con `PN_MAIL_USER` e `PN_MAIL_PASSWORD` l'app legge ogni 15 minuti la casella delle
   fatture (IMAP, sola lettura: nessuna mail viene segnata, spostata o cancellata). Le fatture
-  DigiKey (UE, in euro), Blue Robotics e Pure Pro Technology si registrano da sole e restano da confermare; gli altri file compaiono
+  DigiKey (UE, in euro), Blue Robotics, Pure Pro Technology, Mouser, APSOparts (Angst+Pfister), Autodesk,
+  BotBlox, Arducam e venditori UE su Amazon si registrano da sole e restano da confermare; gli altri file compaiono
   in **In arrivo**, da registrare a mano. Se la lettura si ferma, la pagina lo segnala.
 - **Fatture elettroniche**: gli XML ricevuti si registrano da soli (serve `PN_COMPANY_VAT`). L'IVA
   all'importazione anticipata dal corriere non conta come costo. Fatture emesse, autofatture e
