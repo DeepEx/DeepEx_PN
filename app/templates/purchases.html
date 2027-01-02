@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <div class="row" style="justify-content:space-between">
+    <div class="h1">Fatture e spese</div>
+    <div class="row">
+      <a class="btn primary" href="/purchases/new">Nuova spesa</a>
+      <a class="btn" href="/purchases/report{% if year %}?year={{ year }}{% endif %}">Riepilogo</a>
+      <a class="btn" href="/purchases/tags">Categorie e progetti</a>
+      <a class="btn" href="/purchases/export.csv?year={{ year or '' }}&q={{ q|urlencode }}&todo={{ todo|urlencode }}">Esporta CSV</a>
+    </div>
+  </div>
+  <form method="get" class="row">
+    <div class="field"><label>Anno</label><select name="year"><option value="">Tutti</option>{% for y in years %}<option {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Cerca</label><input name="q" value="{{ q }}" placeholder="fornitore, numero, codice, P/N"></div>
+    <div class="field"><label>Mostra</label><select name="todo">
+      <option value="">Tutte</option>
+      <option value="assign" {% if todo == "assign" %}selected{% endif %}>Con righe da assegnare</option>
+      <option value="send" {% if todo == "send" %}selected{% endif %}>Da consegnare allo studio</option></select></div>
+    <div class="field"><label>&nbsp;</label><button class="btn">Filtra</button></div>
+  </form>
+  <br/>
+  <table class="table">
+    <tr><th>Data</th><th>Fornitore</th><th>Numero</th><th>Tipo</th><th>Netto EUR</th><th>Righe da assegnare</th><th>Studio</th></tr>
+    {% for r in rows %}
+    <tr>
+      <td>{{ r.doc.doc_date }}</td><td><a href="/purchases/{{ r.doc.id }}"><b>{{ r.doc.counterparty }}</b></a></td>
+      <td class="mono"><a href="/purchases/{{ r.doc.id }}">{{ r.doc.number or "—" }}</a></td><td>{{ kinds[r.doc.kind] }}</td>
+      <td>{{ r.eur|dec(2) }}</td>
+      <td>{% if r.open %}<span class="badge bozza">{{ r.open }} di {{ r.doc.lines|length }}</span>{% else %}—{% endif %}</td>
+      <td>{% if r.doc.sent_on %}{{ r.doc.sent_on }}{% elif r.deadline %}<span class="badge bozza">TD18 entro {{ r.deadline }}</span>{% else %}da consegnare{% endif %}</td>
+    </tr>
+    {% else %}<tr><td colspan="7" class="help">Nessuna spesa.</td></tr>{% endfor %}
+    {% if rows %}<tr><td colspan="4"><b>Totale</b></td><td><b>{{ total|dec(2) }}</b></td><td colspan="2"></td></tr>{% endif %}
+  </table>
+  <div class="help">Importi senza IVA, spedizione e dazi inclusi. Le note di credito si sottraggono.</div>
+</div>
+{% endblock %}

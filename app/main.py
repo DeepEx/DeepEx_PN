@@ -4,7 +4,6 @@ import csv, io, re
 from datetime import date
 from fastapi import FastAPI, Request, Depends, Form, UploadFile, File, HTTPException
 from fastapi.responses import RedirectResponse, HTMLResponse
-from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 
 from starlette.middleware.sessions import SessionMiddleware
@@ -34,6 +33,8 @@ from models import Abbreviation, PartNumber
 from fastapi.responses import JSONResponse
 
 from api_v1 import router as api_v1_router
+from purchases import LoginRequired, login_redirect, pn_purchases, router as purchases_router, seed_tags
+from web import templates
 
 
 app = FastAPI(title="DeepEx – Gestione Part Number")
@@ -43,11 +44,9 @@ app.add_middleware(SessionMiddleware, secret_key=os.environ["SECRET_KEY"])
 # API di servizio read-only per DeepEx-Orchestrator (autenticazione Bearer,
 # separata dalla sessione browser).
 app.include_router(api_v1_router)
-
-templates = Jinja2Templates(directory="templates")
-templates.env.filters["dec"] = fmt_decimal
-# valore per i campi dei form: virgola decimale, cosi "1,234" non viene riletto come 1234
-templates.env.filters["dec_input"] = lambda v, n=6: "" if v is None else fmt_decimal(v, n, 0).replace(".", ",")
+# Fatture e spese: documenti di acquisto, righe e progetti.
+app.include_router(purchases_router)
+app.add_exception_handler(LoginRequired, login_redirect)
 
 @app.on_event("startup")
 def startup():
@@ -58,6 +57,7 @@ def startup():
     db = SessionLocal()
     try:
         ensure_admin_user(db)
+        seed_tags(db)
     finally:
         db.close()
 
@@ -215,7 +215,7 @@ def pn_detail(pn: str, request: Request, db: Session = Depends(get_db)):
 
     return templates.TemplateResponse(
         "detail_pn.html",
-        {"request": request, "user": user, "item": item}
+        {"request": request, "user": user, "item": item, "purchases": pn_purchases(db, pn)}
     )
 
 @app.post("/admin/abbreviations/import")

@@ -85,6 +85,21 @@
       {% if item.proprieta_note %}<div class="help">{{ item.proprieta_note }}</div>{% endif %}
     </div>
 
+    {% if purchases %}
+    <div class="card" style="padding:14px; grid-column:1 / -1;">
+      <div class="h2">Acquisti registrati</div>
+      <table class="table">
+        <tr><th>Data</th><th>Fornitore</th><th>Documento</th><th>Riga</th><th>Uso</th><th>Quantità</th><th>Costo EUR</th><th>EUR al pezzo</th></tr>
+        {% for p in purchases %}
+        <tr><td>{{ p.date }}</td><td>{{ p.counterparty }}</td><td><a href="/purchases/{{ p.doc_id }}">{{ p.number or "senza numero" }}</a></td>
+          <td>{{ p.description }}</td><td>{{ "Materiale" if p.use == "MATERIALE" else "Articolo" }}</td><td>{{ p.qty|dec(4, 0) }}</td><td>{{ p.eur|dec(2) }}</td>
+          <td>{% if p.unit_eur is not none %}{{ p.unit_eur|dec }}{% else %}—{% endif %}</td></tr>
+        {% endfor %}
+      </table>
+      <div class="help">Spedizione e dazi sono già ripartiti. Il costo standard non cambia da solo: se serve, aggiornalo da Modifica.</div>
+    </div>
+    {% endif %}
+
     <div class="card" style="padding:14px; grid-column:1 / -1;">
       <div class="h2">Note</div>
       <div>{{ item.note or "" }}</div>
