@@ -15,7 +15,7 @@
   {% if mail.on and (mail.error or mail.ago is none or mail.ago > 1440) %}<div class="pill" style="border-color: rgba(255,204,102,.35); color: var(--warn);">{{ mail.error or "La posta non è ancora stata letta, o non lo è da più di un giorno." }}</div><br/>{% endif %}
   {% if folder and folder.error %}<div class="pill" style="border-color: rgba(255,204,102,.35); color: var(--warn);">{{ folder.error }}</div><br/>{% endif %}
   {% if waiting %}
-  <div class="row" style="justify-content:space-between"><div class="h2">In arrivo, da guardare: {{ waiting|length }}</div>
+  <div class="row" style="justify-content:space-between; margin:10px 0"><div class="h2">In arrivo, da guardare: {{ waiting|length }}</div>
     {% if ready %}<form method="post" action="/purchases/confirm-assigned" style="margin:0" onsubmit="return confirm('Confermare le spese con categoria e progetto già assegnati?')"><button class="btn primary">Conferma le {{ ready|length }} già assegnate</button></form>{% endif %}</div>
   <table class="table">
     <tr><th>Ricevuto</th><th>File</th><th>Da</th><th>Esito</th><th></th></tr>
