@@ -7,11 +7,12 @@ from email.message import EmailMessage
 import pytest
 from sqlalchemy.orm import Session
 
+from test_costs import ctx, login  # noqa: F401  (per primo: imposta ambiente e percorso di app/)
+
 import mailbox_reader
 import purchase_inbox
 from invoice_pdf import parse_invoice, pdf_text
 from models import MailState, PurchaseDocument, PurchaseFile, PurchaseLine
-from test_costs import ctx, login  # noqa: F401
 from test_purchases import assign, create, lines, shop, tag  # noqa: F401
 
 TEXT = """N. fattura: 900000001
