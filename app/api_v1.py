@@ -18,7 +18,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
 
 from api_auth import require_service_token
-from bom import compute_unit_cost
+from bom import compute_unit_cost, document_types
 from db import get_db
 from models import BOMItem, PartNumber
 from numbers_it import fmt_decimal
@@ -174,7 +174,8 @@ def api_v1_parts_search(
 
 @protected.get("/parts/{pn}")
 def api_v1_part_detail(pn: str, db: Session = Depends(get_db)) -> Dict[str, Any]:
-    return _part_detail(_get_part_or_404(db, pn))
+    obj = _get_part_or_404(db, pn)
+    return {**_part_detail(obj), "is_document": obj.tipo_abbr in document_types(db)}
 
 
 @protected.get("/parts/{pn}/bom")

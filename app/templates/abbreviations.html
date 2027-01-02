@@ -41,6 +41,8 @@
           <input name="name" placeholder="es: Meccanica" required>
         </div>
 
+        <label class="help"><input type="checkbox" name="is_document" value="true" style="width:auto"> È un documento (solo TIPO): escluso da costi e masse</label>
+
         <div style="height:12px"></div>
         <button class="btn primary" type="submit">Salva</button>
       </form>
@@ -75,11 +77,17 @@
 
       <div class="h2">Tipi (TIPO)</div>
       <table class="table">
-        <tr><th>Abbr</th><th>Nome</th><th></th></tr>
+        <tr><th>Abbr</th><th>Nome</th><th>Costi</th><th></th></tr>
         {% for a in tipos %}
         <tr>
           <td class="mono">{{ a.abbr }}</td>
           <td>{{ a.name }}</td>
+          <td>
+            <form method="post" action="/admin/abbreviations/{{ a.id }}/document" style="margin:0">
+              <input type="hidden" name="is_document" value="{{ 'false' if a.is_document else 'true' }}">
+              <button class="btn" type="submit" title="Cambia">{{ "Documento, escluso" if a.is_document else "Incluso" }}</button>
+            </form>
+          </td>
           <td style="width:1%">
             <form method="post" action="/admin/abbreviations/{{ a.id }}/delete" style="margin:0">
               <button class="btn danger" type="submit">Elimina</button>
@@ -88,7 +96,7 @@
         </tr>
         {% endfor %}
         {% if tipos|length == 0 %}
-        <tr><td colspan="3" class="help">Nessun tipo inserito.</td></tr>
+        <tr><td colspan="4" class="help">Nessun tipo inserito.</td></tr>
         {% endif %}
       </table>
     </div>

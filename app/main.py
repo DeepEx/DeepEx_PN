@@ -20,7 +20,7 @@ from pn import create_pn, create_pn_revision, lock_pn_writes
 from models import Abbreviation, PartNumber
 
 from decimal import Decimal
-from bom import compute_unit_cost, compute_physical_rollup, effective_qty, would_create_cycle, part_currency
+from bom import compute_unit_cost, compute_physical_rollup, document_types, effective_qty, would_create_cycle, part_currency
 from numbers_it import parse_number, parse_positive, fmt_decimal
 from models import BOMItem
 from fastapi import Form
@@ -793,6 +793,7 @@ def pn_bom_page(pn: str, request: Request, db: Session = Depends(get_db), err: s
     water_res = compute_physical_rollup(db, pn, "peso_acqua_g", {}, visiting=[])
 
     # costo righe (solo per mostrare breakdown)
+    doc_types = document_types(db)
     line_costs = []
     if not res.cycle_found:
         for r in rows:
@@ -808,6 +809,7 @@ def pn_bom_page(pn: str, request: Request, db: Session = Depends(get_db), err: s
                 "notes": r.notes,
                 "unit_cost": child_cost,
                 "line_cost": qty_eff * child_cost,
+                "is_document": bool(r.child and r.child.tipo_abbr in doc_types),
                 "missing": bool(child_res and (child_res.incomplete or child_res.zero_cost_pns)),
             })
 
@@ -933,6 +935,7 @@ def abbreviations_add(
     kind: str = Form(...),
     name: str = Form(...),
     abbr: str = Form(...),
+    is_document: bool = Form(False),
     db: Session = Depends(get_db),
 ):
     user = get_user(request)
@@ -955,13 +958,28 @@ def abbreviations_add(
         # già presente: non crashiamo
         return RedirectResponse("/admin/abbreviations", status_code=303)
 
-    db.add(Abbreviation(kind=kind, name=name, abbr=abbr))
+    db.add(Abbreviation(kind=kind, name=name, abbr=abbr, is_document=is_document and kind == "TIPO"))
     try:
         db.commit()
     except Exception:
         db.rollback()
 
     return RedirectResponse("/admin/abbreviations", status_code=303)
+
+
+@app.post("/admin/abbreviations/{abbr_id}/document")
+def abbreviations_document(abbr_id: int, request: Request, is_document: bool = Form(...), db: Session = Depends(get_db)):
+    """Segna un TIPO come documento (escluso da costi e masse) o come articolo fisico."""
+    user = get_user(request)
+    if not user:
+        return RedirectResponse("/login", status_code=303)
+    obj = db.get(Abbreviation, abbr_id)
+    if not obj or obj.kind != "TIPO":
+        return RedirectResponse("/admin/abbreviations?msg=" + quote("Solo un TIPO puo essere un documento."), status_code=303)
+    obj.is_document = is_document
+    db.commit()
+    label = "documento, escluso da costi e masse" if is_document else "articolo fisico, incluso nei costi"
+    return RedirectResponse("/admin/abbreviations?msg=" + quote(f"{obj.abbr}: {label}."), status_code=303)
 
 
 @app.post("/admin/abbreviations/{abbr_id}/delete")
@@ -1034,20 +1052,21 @@ def admin_checks(request: Request, db: Session = Depends(get_db)):
     if not user:
         return RedirectResponse("/login", status_code=303)
 
+    physical = PartNumber.tipo_abbr.notin_(document_types(db))  # i documenti non hanno costo
     parents_with_bom = {p for (p,) in db.query(BOMItem.parent_pn).distinct().all()}
     non_make_with_bom = (
         db.query(PartNumber)
-        .filter(PartNumber.pn.in_(parents_with_bom), func.upper(PartNumber.classificazione) != "MAKE")
+        .filter(physical, PartNumber.pn.in_(parents_with_bom), func.upper(PartNumber.classificazione) != "MAKE")
         .order_by(PartNumber.pn).all()
     ) if parents_with_bom else []
     zero_cost = (
         db.query(PartNumber)
-        .filter(PartNumber.costo_standard == 0, ~PartNumber.pn.in_(parents_with_bom) if parents_with_bom else True)
+        .filter(physical, PartNumber.costo_standard == 0, ~PartNumber.pn.in_(parents_with_bom) if parents_with_bom else True)
         .order_by(PartNumber.pn).all()
     )
     no_cost = (
         db.query(PartNumber)
-        .filter(PartNumber.costo_standard.is_(None), ~PartNumber.pn.in_(parents_with_bom) if parents_with_bom else True,
+        .filter(physical, PartNumber.costo_standard.is_(None), ~PartNumber.pn.in_(parents_with_bom) if parents_with_bom else True,
                 PartNumber.stato != "OBSOLETO")
         .order_by(PartNumber.pn).all()
     )

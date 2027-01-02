@@ -41,6 +41,10 @@ PART_NUMBER_ADDED_COLUMNS = [
 ]
 
 
+# Tipi documento gia approvati (DeepEx-System SPEC-0001): schemi elettrici e circuitali.
+INITIAL_DOCUMENT_TYPES = ("SCH", "SPCB")
+
+
 def ensure_schema(bind=None):
     from sqlalchemy import text
     bind = bind or engine
@@ -56,3 +60,12 @@ def ensure_schema(bind=None):
         )).first()
         if current is not None and tuple(current) != (18, 6):
             conn.execute(text("ALTER TABLE part_numbers ALTER COLUMN costo_standard TYPE NUMERIC(18, 6)"))
+        has_flag = conn.execute(text(
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_name = 'abbreviations' AND column_name = 'is_document'"
+        )).first()
+        if has_flag is None:
+            conn.execute(text("ALTER TABLE abbreviations ADD COLUMN is_document BOOLEAN NOT NULL DEFAULT FALSE"))
+            # Solo alla creazione della colonna: dopo decide l'utente dalla pagina Abbreviazioni.
+            for abbr in INITIAL_DOCUMENT_TYPES:
+                conn.execute(text("UPDATE abbreviations SET is_document = TRUE WHERE kind = 'TIPO' AND abbr = :a"), {"a": abbr})

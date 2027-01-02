@@ -68,6 +68,9 @@ curl -H "Authorization: Bearer replace-with-a-long-random-service-api-token" \
   indicato come incompleto.
 - Un costo esattamente zero viene segnalato: puo essere un vecchio prezzo
   arrotondato. La pagina **Controlli** (`/admin/checks`) ne da l'elenco.
+- I P/N che sono documenti (per esempio gli schemi `EL-SCH` e `EL-SPCB`) non
+  hanno costo ne massa: restano nella distinta, ma non contano nei totali ne
+  nei controlli. Si decide per TIPO nella pagina **Abbreviazioni**.
 - In `/api/v1/parts/{pn}/cost` il campo `valuta` e sempre `EUR`. Prima riportava
   la valuta del P/N, anche quando il totale sommava valute diverse.
 

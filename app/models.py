@@ -1,7 +1,7 @@
 from sqlalchemy import String, Integer, DateTime, Date, ForeignKey, Numeric, UniqueConstraint, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
-from sqlalchemy import Boolean
+from sqlalchemy import Boolean, false
 from sqlalchemy import Numeric, ForeignKey
 from sqlalchemy.orm import relationship
 
@@ -27,6 +27,8 @@ class Abbreviation(Base):
     kind: Mapped[str] = mapped_column(String(10), nullable=False)  # CAT o TIPO
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     abbr: Mapped[str] = mapped_column(String(20), nullable=False)
+    # Solo per i TIPO: i P/N di questo tipo sono documenti (es. schemi), senza costo ne massa
+    is_document: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
 
     __table_args__ = (
         UniqueConstraint("kind", "name", name="uq_abbr_kind_name"),
