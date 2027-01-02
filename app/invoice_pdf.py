@@ -55,7 +55,8 @@ def parse_invoice(text: str) -> ParsedInvoice | None:
         return _blue_robotics(text)
     if re.search(r"Beneficiary: *Pure Pro Technology", text):
         return _pure_pro(text)
-    return None
+    import invoice_formats  # usa ParsedInvoice di questo modulo
+    return invoice_formats.read(text)
 
 
 def _number(raw: str) -> Decimal:
