@@ -12,7 +12,7 @@ from test_costs import ctx, login  # noqa: F401  (per primo: imposta ambiente e 
 import folder_reader
 from invoice_pdf import parse_invoice
 from invoice_xml import NotAnExpense, parse_fattura
-from models import PurchaseDocument, PurchaseFile, Supplier
+from models import PurchaseDocument, PurchaseFile, PurchaseLine, PurchaseTag, Supplier
 from purchase_inbox import link_suppliers, retry_waiting
 from purchases import doc_eur
 from test_inbox import TEXT, fake_pdf, files, pdf  # noqa: F401
@@ -219,3 +219,27 @@ def test_old_expenses_get_their_supplier(shop):
         assert link_suppliers(db) == 1 and link_suppliers(db) == 0
         assert [bool(d.supplier_id) for d in db.query(PurchaseDocument).order_by(PurchaseDocument.id)] == [True, False]
     assert suppliers(e) == [("Officina Prova S.r.l.", SELLER, "Via Prova 1")]
+
+
+def test_one_assignment_fills_the_other_invoices(shop):
+    c, e = shop
+    names = [SIMPLE.replace(b"FT 1/26", f"FT {n}/26".encode()) for n in (1, 2, 3)]
+    other = SIMPLE.replace(b"Officina Prova S.r.l.", b"Altro Fornitore").replace(SELLER.encode(), b"55555555555")
+    c.post("/purchases/files", files=[("files", (f"{n}.xml", d)) for n, d in enumerate([*names, other])])
+    with Session(e) as db:
+        cat = db.query(PurchaseTag).filter_by(kind="CATEGORIA").order_by(PurchaseTag.id).all()
+        project = db.query(PurchaseTag).filter_by(kind="PROGETTO").first().id
+        lines = [l.id for l in db.query(PurchaseLine).order_by(PurchaseLine.document_id)]
+        db.get(PurchaseLine, lines[2]).category_id = cat[1].id  # gia scelta a mano: non si tocca
+        cat = cat[0].id
+        db.commit()
+    assert "già assegnate" not in c.get("/purchases").text
+    r = c.post("/purchases/1/assign", data={f"category_{lines[0]}": cat, f"project_{lines[0]}": project, "confirm": "1"}, follow_redirects=False)
+    assert r.headers["location"].startswith("/purchases?msg=")
+    with Session(e) as db:
+        done = [(l.category_id == cat, l.project_id) for l in db.query(PurchaseLine).order_by(PurchaseLine.document_id)]
+    assert done == [(True, project), (True, project), (False, None), (False, None)]
+    assert [f[1] for f in files(e)] == ["REGISTRATO"] + ["DA_CONTROLLARE"] * 3
+    assert "Conferma le 1 già assegnate" in c.get("/purchases").text
+    c.post("/purchases/confirm-assigned")
+    assert [f[1] for f in files(e)] == ["REGISTRATO"] * 2 + ["DA_CONTROLLARE"] * 2

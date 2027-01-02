@@ -31,7 +31,7 @@
     <div class="row">
       <div class="field"><label>Categoria per le righe spuntate</label><select name="bulk_category">{{ options(categories, "") }}</select></div>
       <div class="field"><label>Progetto per le righe spuntate</label><select name="bulk_project">{{ options(projects, "") }}</select></div>
-      <div class="field"><label>&nbsp;</label><button class="btn primary">Salva righe</button></div>
+      <div class="field"><label>&nbsp;</label><div class="row"><button class="btn primary">Salva righe</button>{% if review %}<button class="btn primary" name="confirm" value="1">Salva e conferma</button>{% endif %}</div></div>
     </div>
     <br/>
     <div style="overflow-x:auto">
