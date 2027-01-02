@@ -84,7 +84,7 @@ Key = Annotated[str, Header(alias="Idempotency-Key", min_length=8,max_length=128
 def lookup(db:Session=Depends(get_db)):
     abbreviations=db.scalars(select(Abbreviation).order_by(Abbreviation.kind,Abbreviation.abbr)).all()
     suppliers=db.scalars(select(Supplier).order_by(Supplier.id)).all()
-    return {"categories":[{"id":a.abbr,"name":a.name} for a in abbreviations if a.kind=="CAT"],"types":[{"id":a.abbr,"name":a.name} for a in abbreviations if a.kind=="TIPO"],"suppliers":[{"id":s.id,"name":s.name} for s in suppliers]}
+    return {"categories":[{"id":a.abbr,"name":a.name} for a in abbreviations if a.kind=="CAT"],"types":[{"id":a.abbr,"name":a.name,"is_document":a.is_document} for a in abbreviations if a.kind=="TIPO"],"suppliers":[{"id":s.id,"name":s.name} for s in suppliers]}
 
 @router.post("/parts",dependencies=[Depends(require_write_token)])
 def add_part(data:NewPart,key:Key,db:Session=Depends(get_db)):

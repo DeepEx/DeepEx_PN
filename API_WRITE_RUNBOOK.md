@@ -35,6 +35,8 @@ On first start the application widens `part_numbers.costo_standard` from NUMERIC
 3. Open /admin/rates and enter a rate for each currency listed as missing; until then BOM totals in that currency are shown as incomplete.
 4. Rollback: restore the previous image only. Its code works with the wider column and ignores the new table and columns; it does not need the database restored. Avoid editing costs while rolled back: that version does not know the wider precision or the exchange rates.
 
+The same start-up migration adds `abbreviations.is_document`. When the column is first created, TIPO `SCH` and `SPCB` are marked as documents and are excluded from cost and mass totals; later starts never override the owner's choice made in /admin/abbreviations. An earlier image ignores the column.
+
 ## Continuous integration
 `.github/workflows/pn-api-qualification.yml` runs two independent jobs for pull requests and pushes to main. SQLite and MCP tests run on Python 3.13 with synthetic data (including loopback MCP and mocked SSH). PostgreSQL 16 tests use the separate `pn-api-write-qual` Compose fixture and enable the transactional concurrency/idempotency tests. The database is ephemeral, with no published database port or production credentials. Cleanup runs even when tests fail. To reproduce locally:
 

@@ -160,8 +160,9 @@
 		  <td>{{ r.child_desc or "" }}</td>
 		  <td>{{ r.qty|dec(4, 0) }}</td>
 		  <td>{{ r.scrap_pct or "" }}</td>
+		  {% if r.is_document %}<td colspan="2" class="help">Documento</td>{% else %}
 		  <td>{{ r.unit_cost|dec }}{% if r.missing %} <span title="Costo da verificare: mancante, a zero o senza cambio" style="color: var(--warn);">⚠</span>{% endif %}</td>
-		  <td><b>{{ r.line_cost|dec(2) }}</b></td>
+		  <td><b>{{ r.line_cost|dec(2) }}</b></td>{% endif %}
 		  <td style="width:1%">
 			<form method="post" action="/pn/{{ parent.pn }}/bom/{{ r.id }}/delete" style="margin:0">
 			  <button class="btn danger" type="submit">Rimuovi</button>

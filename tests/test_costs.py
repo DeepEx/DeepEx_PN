@@ -15,9 +15,9 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from auth import hash_password
-from bom import compute_unit_cost
+from bom import compute_physical_rollup, compute_unit_cost
 from db import Base, ensure_schema, get_db
-from models import BOMItem, ExchangeRate, PartNumber, User
+from models import Abbreviation, BOMItem, ExchangeRate, PartNumber, User
 from numbers_it import parse_number
 
 POSTGRES = os.environ.get("PN_TEST_POSTGRES") == "1"
@@ -211,6 +211,65 @@ def test_all_pages_render(ctx):
     for path in ["/", "/pn", "/pn/new", "/pn/RES", "/pn/RES/edit", "/pn/ASM/bom", "/suppliers", "/admin/abbreviations",
                  "/admin/checks", "/admin/rates"]:
         assert c.get(path).status_code == 200, path
+
+
+def test_documents_are_excluded_from_costs_and_mass(ctx):
+    c, e = ctx
+    with Session(e) as db:
+        db.add_all([Abbreviation(kind="TIPO", name="Schema", abbr="SCH", is_document=True),
+                    Abbreviation(kind="TIPO", name="Board", abbr="CBR")])
+        doc = part("EL-SCH-0001-1-")
+        doc.tipo_abbr = "SCH"
+        db.add(doc)
+        db.commit()
+    bom(e, ("ASM", "EUR10", 1), ("ASM", "EL-SCH-0001-1-", 1))
+    data = api_cost(c)
+    assert Decimal(data["unit_cost"]) == 10 and data["missing_cost_pns"] == [] and data["incomplete"] is False
+    login(c)
+    page = c.get("/pn/ASM/bom").text
+    assert ">Documento</td>" in page and "(incompleto)" not in page
+    with Session(e) as db:
+        assert compute_physical_rollup(db, "ASM", "massa_secco_g", {}, []).missing_pns == {"EUR10"}
+        type_id = db.query(Abbreviation.id).filter(Abbreviation.abbr == "SCH").scalar()
+        cat_free = db.query(Abbreviation.id).filter(Abbreviation.abbr == "CBR").scalar()
+    c.post("/admin/abbreviations/add", data={"kind": "CAT", "name": "E", "abbr": "EL"})
+    assert c.get("/admin/abbreviations").text.count('/document"') == 2  # solo i due TIPO, non la CAT
+    checks = c.get("/admin/checks").text
+    assert "EL-SCH-0001-1-" not in checks and "/pn/NONE" in checks
+    # riportato ad articolo fisico, torna a contare
+    c.post(f"/admin/abbreviations/{type_id}/document", data={"is_document": "false"})
+    assert api_cost(c)["missing_cost_pns"] == ["EL-SCH-0001-1-"]
+    c.post(f"/admin/abbreviations/{cat_free}/document", data={"is_document": "true"})
+    assert api_cost(c, "EUR10")["unit_cost"] == "0.00"
+
+
+def test_document_flag_requires_login(ctx):
+    c, e = ctx
+    with Session(e) as db:
+        db.add(Abbreviation(id=900, kind="TIPO", name="Schema", abbr="SCH"))
+        db.commit()
+    c.post("/admin/abbreviations/900/document", data={"is_document": "true"}, follow_redirects=False)
+    with Session(e) as db:
+        assert db.get(Abbreviation, 900).is_document is False
+
+
+@pytest.mark.skipif(not POSTGRES, reason="Requires isolated PostgreSQL compose")
+def test_document_flag_migration_keeps_owner_choice():
+    engine = make_engine()
+    Base.metadata.create_all(engine)
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE abbreviations DROP COLUMN is_document"))
+        for kind, abbr in [("TIPO", "SCH"), ("TIPO", "SPCB"), ("TIPO", "HAR"), ("CAT", "SCH")]:
+            conn.execute(text("INSERT INTO abbreviations (kind,name,abbr) VALUES (:k,:a,:a)"), {"k": kind, "a": abbr})
+    ensure_schema(engine)
+    marked = "SELECT kind || abbr FROM abbreviations WHERE is_document ORDER BY 1"
+    with engine.begin() as conn:
+        assert conn.execute(text(marked)).scalars().all() == ["TIPOSCH", "TIPOSPCB"]
+        conn.execute(text("UPDATE abbreviations SET is_document = FALSE WHERE abbr = 'SPCB'"))
+    ensure_schema(engine)
+    with engine.begin() as conn:
+        assert conn.execute(text(marked)).scalars().all() == ["TIPOSCH"]
+    engine.dispose()
 
 
 @pytest.mark.skipif(not POSTGRES, reason="Requires isolated PostgreSQL compose")

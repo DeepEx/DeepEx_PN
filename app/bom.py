@@ -5,7 +5,7 @@ from typing import Dict, Set, List, Tuple
 
 from sqlalchemy.orm import Session
 
-from models import BOMItem, ExchangeRate, PartNumber
+from models import Abbreviation, BOMItem, ExchangeRate, PartNumber
 
 @dataclass
 class CostResult:
@@ -21,6 +21,10 @@ class CostResult:
     @property
     def incomplete(self) -> bool:
         return bool(self.cycle_found or self.missing_cost_pns or self.missing_rates)
+
+def document_types(db: Session) -> Set[str]:
+    """Abbreviazioni dei TIPO che identificano documenti e non articoli fisici."""
+    return {a for (a,) in db.query(Abbreviation.abbr).filter(Abbreviation.kind == "TIPO", Abbreviation.is_document.is_(True))}
 
 def part_currency(obj: PartNumber) -> str:
     return (obj.valuta or "").strip().upper() or "EUR"
@@ -52,6 +56,11 @@ def compute_unit_cost(db: Session, pn: str, cache: Dict[str, CostResult], visiti
     obj = db.get(PartNumber, pn)
     if not obj:
         return CostResult(cost=Decimal("0"), missing_cost_pns={pn}, cycle_found=False, cycle_path=[])
+
+    if obj.tipo_abbr in document_types(db):
+        # un documento (es. schema elettrico) non ha costo e non rende incompleto l'assieme
+        cache[pn] = CostResult(cost=Decimal("0"), missing_cost_pns=set(), cycle_found=False, cycle_path=[])
+        return cache[pn]
 
     rows = db.query(BOMItem).filter(BOMItem.parent_pn == pn).all()
 
@@ -149,6 +158,10 @@ def compute_physical_rollup(db: Session, pn: str, attr: str, cache: Dict[str, Ph
     obj = db.get(PartNumber, pn)
     if not obj:
         return PhysicalResult(Decimal("0"), {pn}, False, [])
+
+    if obj.tipo_abbr in document_types(db):
+        cache[pn] = PhysicalResult(Decimal("0"), set(), False, [])
+        return cache[pn]
 
     own = getattr(obj, attr)
     if own is not None:
