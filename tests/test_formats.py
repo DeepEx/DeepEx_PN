@@ -101,8 +101,10 @@ Venduto da Negozio Prova GmbH
 P. IVA DE000
 Numero fattura DE9ABC
 Data di fatturazione / Data di consegna 15 luglio 2026
+Prezzo totale (IVA inclusa)
 Notebook grigio
 16 GB
+512 GB
 ASIN: B000000001
 1 € 1.287,78 0% (1) € 1.287,78
 Costi di spedizione € 5,00 € 5,00
@@ -177,7 +179,7 @@ Grand Total: EUR €1,525.84
     (ARDUCAM, ("Arducam", "900000001", date(2026, 3, 1), "EXTRA_UE_BENI", "USD", 6, D("125.99")),
      [("Camera USB 8 MP bassa luce", 1, D("119.99"), "B0001", "B0001")]),
     (AMAZON, ("Negozio Prova GmbH", "DE9ABC", date(2026, 7, 15), "UE_BENI", "EUR", 5, D("1275.51")),
-     [("Notebook grigio 16 GB", 1, D("1287.78"), "B000000001", None), ("Promozioni", 1, D("-17.27"), None, None)]),
+     [("Notebook grigio 16 GB 512 GB", 1, D("1287.78"), "B000000001", None), ("Promozioni", 1, D("-17.27"), None, None)]),
     (JLC, ("JLCPCB", "1234567A20261230", date(2027, 1, 2), "EXTRA_UE_BENI", "EUR", D("52.41"), D("1525.84")),
      [("2-layer Bare Rigid Printed circuit board GERBER_RF_Y56", 5, D("1.88"), "Y56", None),
       ("Rigid Populated printed circuit board GERBER_LB_Y55", 5, D("1321.17"), "SMT026-Y55", None),

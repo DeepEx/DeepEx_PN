@@ -127,14 +127,14 @@ def amazon(text: str) -> ParsedInvoice:
     name = "Amazon"
     numbers = set(re.findall(r"Numero fattura +(\S+)", text))
     if len(numbers) != 1:
-        raise ValueError(f"{name}: il file contiene {len(numbers)} fatture, registrale a mano una per volta.")
+        raise ValueError(f"{name}: il file contiene {len(numbers)} fatture, incolla in Spese il testo di una per volta.")
     seller = _find(name, "venditore", r"^Venduto da +(.+?) *$", text)[1]
     when = _find(name, "data", r"Data di fatturazione.*?(\d{1,2}) ([a-z]+) (\d{4})", text)
     total = _find(name, "totale", rf"^Totale fattura +€ ?({COMMA}) *$", text)
     if "Cessione Intracomunitaria" not in text:
         raise ValueError(f"{name}: non è una vendita UE senza IVA.")
     lines = [_line(name, m[3], _comma(m[4]), m[1], m[2]) for m in re.finditer(
-        rf"^((?:.+\n){{1,2}})ASIN: *(\S+)\n(\d+) € ?{COMMA} 0% .*?€ ?({COMMA}) *$", text, re.M)]
+        rf"^((?:(?!.*\(IVA inclusa\)|\d+ € ).+\n){{1,8}})ASIN: *(\S+)\n(\d+) € ?{COMMA} 0% .*?€ ?({COMMA}) *$", text, re.M)]
     for m in re.finditer(rf"^Promozioni +-€ ?{COMMA} +-€ ?({COMMA}) *$", text, re.M):
         lines.append(_line(name, "1", -_comma(m[1]), "Promozioni"))
     ship = sum((_comma(v) for v in re.findall(rf"^Costi di spedizione +€ ?{COMMA} +€ ?({COMMA}) *$", text, re.M)), Decimal(0))
