@@ -147,9 +147,9 @@ a:hover{ text-decoration:underline; }
 .pill.on{ border-color:var(--primary); color:var(--text); }
 
 /* dashboard */
-.dash{ display:grid; grid-template-columns:minmax(300px,1fr) 2fr; gap:14px; }
-.thirds{ display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-top:14px; }
-@media (max-width:1000px){ .dash, .thirds{ grid-template-columns:1fr; } }
+.dash{ display:grid; grid-template-columns:minmax(300px,1fr) minmax(0,2fr); gap:14px; }
+.thirds{ display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin-top:14px; }
+@media (max-width:1000px){ .dash, .thirds{ grid-template-columns:minmax(0,1fr); } }
 .todo{ display:flex; align-items:center; gap:14px; padding:11px 4px; border-top:1px solid var(--line); }
 .todo:first-of-type{ border-top:none; }
 .todo:hover{ background:rgba(255,255,255,.04); text-decoration:none; }
