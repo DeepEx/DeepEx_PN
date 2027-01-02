@@ -1,6 +1,7 @@
 import os
 import json
 import csv, io, re
+from datetime import date
 from fastapi import FastAPI, Request, Depends, Form, UploadFile, File, HTTPException
 from fastapi.responses import RedirectResponse, HTMLResponse
 from fastapi.templating import Jinja2Templates
@@ -12,14 +13,14 @@ from sqlalchemy import or_
 from sqlalchemy.orm import joinedload
 
 from db import Base, engine, get_db, ensure_schema
-from models import Abbreviation, Supplier, PartNumber, User, PNHistory
+from models import Abbreviation, ExchangeRate, Supplier, PartNumber, User, PNHistory
 from auth import verify_password, require_user, SESSION_KEY, ensure_admin_user, get_user
 from pn import create_pn, create_pn_revision, lock_pn_writes
 
 from models import Abbreviation, PartNumber
 
 from decimal import Decimal
-from bom import compute_unit_cost, compute_physical_rollup, effective_qty, would_create_cycle
+from bom import compute_unit_cost, compute_physical_rollup, effective_qty, would_create_cycle, part_currency
 from numbers_it import parse_number, parse_positive, fmt_decimal
 from models import BOMItem
 from fastapi import Form
@@ -807,7 +808,7 @@ def pn_bom_page(pn: str, request: Request, db: Session = Depends(get_db), err: s
                 "notes": r.notes,
                 "unit_cost": child_cost,
                 "line_cost": qty_eff * child_cost,
-                "missing": bool(child_res and child_res.missing_cost_pns),
+                "missing": bool(child_res and (child_res.incomplete or child_res.zero_cost_pns)),
             })
 
 
@@ -821,6 +822,9 @@ def pn_bom_page(pn: str, request: Request, db: Session = Depends(get_db), err: s
             "line_costs": line_costs,
             "total_cost": res.cost,
             "missing_cost_pns": sorted(list(res.missing_cost_pns)),
+            "missing_rates": sorted(res.missing_rates.items()),
+            "zero_cost_pns": sorted(res.zero_cost_pns),
+            "incomplete": res.incomplete,
             "cycle_found": res.cycle_found,
             "cycle_path": res.cycle_path,
             "mass_rollup": mass_res,
@@ -1067,3 +1071,60 @@ def admin_checks(request: Request, db: Session = Depends(get_db)):
         "self_refs": self_refs,
         "missing_children": missing_children,
     })
+
+
+def _rates_page(request: Request, db: Session, user: str, error: str | None = None, status_code: int = 200):
+    rates = db.query(ExchangeRate).order_by(ExchangeRate.currency).all()
+    known = {r.currency for r in rates} | {"EUR"}
+    used = {part_currency(p) for p in db.query(PartNumber).filter(PartNumber.costo_standard.isnot(None)).all()}
+    return templates.TemplateResponse("rates.html", {
+        "request": request, "user": user, "rates": rates,
+        "missing": sorted(used - known), "error": error, "today": date.today().isoformat(),
+    }, status_code=status_code)
+
+
+@app.get("/admin/rates", response_class=HTMLResponse)
+def rates_page(request: Request, db: Session = Depends(get_db)):
+    """Cambi verso EUR inseriti a mano, usati per i costi delle distinte."""
+    user = get_user(request)
+    if not user:
+        return RedirectResponse("/login", status_code=303)
+    return _rates_page(request, db, user)
+
+
+@app.post("/admin/rates")
+def rates_save(
+    request: Request,
+    currency: str = Form(""),
+    rate_to_eur: str = Form(""),
+    ref_date: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    user = get_user(request)
+    if not user:
+        return RedirectResponse("/login", status_code=303)
+    code = currency.strip().upper()
+    try:
+        if not re.fullmatch(r"[A-Z]{3}", code) or code == "EUR":
+            raise ValueError("Valuta: servono tre lettere, per esempio USD, e non EUR.")
+        value = parse_positive(rate_to_eur, "Cambio", allow_zero=False)
+        if value is None:
+            raise ValueError("Cambio: campo obbligatorio.")
+        value = value.quantize(Decimal("0.00000001"))
+        if not 0 < value < 10**10:
+            raise ValueError("Cambio: valore fuori intervallo.")
+        try:
+            day = date.fromisoformat(ref_date.strip())
+        except ValueError:
+            raise ValueError("Data del cambio non valida (formato AAAA-MM-GG).")
+        if day > date.today():
+            raise ValueError("Data del cambio nel futuro.")
+    except ValueError as e:
+        return _rates_page(request, db, user, error=str(e), status_code=400)
+    row = db.get(ExchangeRate, code)
+    if row is None:
+        row = ExchangeRate(currency=code)
+        db.add(row)
+    row.rate_to_eur, row.ref_date, row.updated_by = value, day, user
+    db.commit()
+    return RedirectResponse("/admin/rates", status_code=303)

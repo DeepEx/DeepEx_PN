@@ -1,11 +1,11 @@
 from __future__ import annotations
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Dict, Set, List, Tuple
 
 from sqlalchemy.orm import Session
 
-from models import PartNumber, BOMItem
+from models import BOMItem, ExchangeRate, PartNumber
 
 @dataclass
 class CostResult:
@@ -13,6 +13,17 @@ class CostResult:
     missing_cost_pns: Set[str]
     cycle_found: bool
     cycle_path: List[str]
+    # P/N in valuta estera senza cambio, con la valuta: il loro costo non e nel totale
+    missing_rates: Dict[str, str] = field(default_factory=dict)
+    # P/N con costo esattamente zero: probabile prezzo arrotondato o mai inserito
+    zero_cost_pns: Set[str] = field(default_factory=set)
+
+    @property
+    def incomplete(self) -> bool:
+        return bool(self.cycle_found or self.missing_cost_pns or self.missing_rates)
+
+def part_currency(obj: PartNumber) -> str:
+    return (obj.valuta or "").strip().upper() or "EUR"
 
 def _to_decimal(x) -> Decimal:
     if x is None:
@@ -22,7 +33,7 @@ def _to_decimal(x) -> Decimal:
     return Decimal(str(x))
 
 def compute_unit_cost(db: Session, pn: str, cache: Dict[str, CostResult], visiting: List[str]) -> CostResult:
-    """Costo unitario di un P/N.
+    """Costo unitario di un P/N, sempre in EUR.
 
     - Se il P/N ha righe di BOM, il costo e la somma della BOM (qty con scarto),
       qualunque sia la classificazione: un assieme non perde la distinta perche
@@ -48,24 +59,47 @@ def compute_unit_cost(db: Session, pn: str, cache: Dict[str, CostResult], visiti
         if obj.costo_standard is None:
             res = CostResult(cost=Decimal("0"), missing_cost_pns={pn}, cycle_found=False, cycle_path=[])
         else:
-            res = CostResult(cost=_to_decimal(obj.costo_standard), missing_cost_pns=set(), cycle_found=False, cycle_path=[])
+            res = _standard_cost_eur(db, obj)
         cache[pn] = res
         return res
 
     visiting.append(pn)
     total = Decimal("0")
     missing: Set[str] = set()
+    missing_rates: Dict[str, str] = {}
+    zero: Set[str] = set()
     for r in rows:
         child_res = compute_unit_cost(db, r.child_pn, cache, visiting)
         if child_res.cycle_found:
             visiting.pop()
             return child_res
         missing |= child_res.missing_cost_pns
+        missing_rates.update(child_res.missing_rates)
+        zero |= child_res.zero_cost_pns
         total += effective_qty(r) * child_res.cost
     visiting.pop()
 
-    res = CostResult(cost=total, missing_cost_pns=missing, cycle_found=False, cycle_path=[])
+    res = CostResult(cost=total, missing_cost_pns=missing, cycle_found=False, cycle_path=[],
+                     missing_rates=missing_rates, zero_cost_pns=zero)
     cache[pn] = res
+    return res
+
+
+def _standard_cost_eur(db: Session, obj: PartNumber) -> CostResult:
+    """Costo standard convertito in EUR. Senza cambio il costo resta fuori e viene segnalato."""
+    cost = _to_decimal(obj.costo_standard)
+    res = CostResult(cost=cost, missing_cost_pns=set(), cycle_found=False, cycle_path=[])
+    if cost == 0:
+        res.zero_cost_pns = {obj.pn}
+        return res
+    currency = part_currency(obj)
+    if currency != "EUR":
+        rate = db.get(ExchangeRate, currency) if len(currency) == 3 else None
+        if rate is None:
+            res.cost = Decimal("0")
+            res.missing_rates = {obj.pn: currency}
+        else:
+            res.cost = cost * _to_decimal(rate.rate_to_eur)
     return res
 
 

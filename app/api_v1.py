@@ -21,6 +21,7 @@ from api_auth import require_service_token
 from bom import compute_unit_cost
 from db import get_db
 from models import BOMItem, PartNumber
+from numbers_it import fmt_decimal
 
 # Profondita' massima di espansione ricorsiva della distinta base.
 MAX_BOM_DEPTH = 20
@@ -83,7 +84,7 @@ def _part_detail(obj: PartNumber) -> Dict[str, Any]:
         "val": obj.val,
         "descrizione": obj.descrizione,
         "classificazione": obj.classificazione,
-        "costo_standard": _decimal(obj.costo_standard),
+        "costo_standard": None if obj.costo_standard is None else fmt_decimal(obj.costo_standard),
         "valuta": obj.valuta,
         "supplier_id": obj.supplier_id,
         "supplier_pn": obj.supplier_pn,
@@ -269,9 +270,13 @@ def api_v1_part_cost(pn: str, db: Session = Depends(get_db)) -> Dict[str, Any]:
 
     return {
         "pn": parent.pn,
-        "unit_cost": _decimal(res.cost),
-        "valuta": parent.valuta,
+        # Sempre in EUR: le altre valute sono convertite con i cambi inseriti in /admin/rates.
+        "unit_cost": fmt_decimal(res.cost),
+        "valuta": "EUR",
         "missing_cost_pns": sorted(res.missing_cost_pns),
+        "missing_rates": dict(sorted(res.missing_rates.items())),
+        "zero_cost_pns": sorted(res.zero_cost_pns),
+        "incomplete": res.incomplete,
         "cycle_found": res.cycle_found,
         "cycle_path": list(res.cycle_path),
     }

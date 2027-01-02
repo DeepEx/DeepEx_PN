@@ -74,7 +74,7 @@ class PartNumber(Base):
     descrizione: Mapped[str | None] = mapped_column(String(500))
 
     classificazione: Mapped[str] = mapped_column(String(20), nullable=False, default="BUY")  # MAKE/BUY/STANDARD
-    costo_standard: Mapped[Decimal | None] = mapped_column(Numeric(14, 6))  # 6 decimali: componenti sotto il centesimo
+    costo_standard: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))  # 6 decimali: componenti sotto il centesimo
     valuta: Mapped[str] = mapped_column(String(10), nullable=False, default="EUR")
 
     supplier_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("suppliers.id"))
@@ -134,6 +134,16 @@ class BOMItem(Base):
     # opzionale: relazioni (comode nei template)
     parent: Mapped["PartNumber"] = relationship("PartNumber", foreign_keys=[parent_pn])
     child: Mapped["PartNumber"] = relationship("PartNumber", foreign_keys=[child_pn])
+
+class ExchangeRate(Base):
+    """Cambio verso EUR inserito a mano: quanti euro vale 1 unita della valuta."""
+    __tablename__ = "exchange_rates"
+    currency: Mapped[str] = mapped_column(String(3), primary_key=True)
+    rate_to_eur: Mapped[Decimal] = mapped_column(Numeric(18, 8), nullable=False)
+    ref_date: Mapped[date] = mapped_column(Date, nullable=False)
+    updated_by: Mapped[str] = mapped_column(String(50), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
 
 class PNWriteRequest(Base):
     __tablename__ = "pn_write_requests"

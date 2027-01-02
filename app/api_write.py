@@ -23,7 +23,7 @@ class Metadata(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     descrizione: str = Field(min_length=1, max_length=500)
     classificazione: Literal["BUY","MAKE","STANDARD"] = "BUY"
-    costo_standard: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    costo_standard: Decimal | None = Field(default=None, ge=0, max_digits=18, decimal_places=6)
     valuta: str = Field(default="EUR", pattern=r"^[A-Z]{3}$")
     supplier_id: int | None = Field(default=None, gt=0)
     supplier_pn: str | None = Field(default=None, max_length=120)
