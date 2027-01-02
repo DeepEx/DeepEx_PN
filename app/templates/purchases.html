@@ -13,6 +13,7 @@
   {% if error %}<div class="pill" style="border-color: rgba(255,79,109,.35); color: var(--danger);">{{ error }}</div><br/>{% endif %}
   {% if message %}<div class="pill">{{ message }}</div><br/>{% endif %}
   {% if mail.on and (mail.error or mail.ago is none or mail.ago > 1440) %}<div class="pill" style="border-color: rgba(255,204,102,.35); color: var(--warn);">{{ mail.error or "La posta non è ancora stata letta, o non lo è da più di un giorno." }}</div><br/>{% endif %}
+  {% if folder and folder.error %}<div class="pill" style="border-color: rgba(255,204,102,.35); color: var(--warn);">{{ folder.error }}</div><br/>{% endif %}
   {% if waiting %}
   <div class="h2">In arrivo, da guardare: {{ waiting|length }}</div>
   <table class="table">
@@ -33,8 +34,9 @@
   {% endif %}
   <div class="row" style="justify-content:space-between">
     <form method="post" action="/purchases/files" enctype="multipart/form-data" class="row"><input type="file" name="files" multiple aria-label="File da caricare" required><button class="btn">Carica fatture</button></form>
-    <div class="row help">{% if mail.on %}Posta letta {{ "%d min fa"|format(mail.ago) if mail.ago is not none else "mai" }}
-      <form method="post" action="/purchases/mail/check" style="margin:0"><button class="btn">Controlla ora</button></form>{% else %}Lettura della posta non configurata{% endif %}</div>
+    <div class="row help">{% if folder %}<details><summary>Nella cartella, non registrati: {{ folder.unread|length }}</summary>{% for path, why in folder.unread|dictsort %}<div class="mono">{{ path }} ({{ why }})</div>{% endfor %}</details>{% endif %}
+      {% if mail.on %}Posta letta {{ "%d min fa"|format(mail.ago) if mail.ago is not none else "mai" }}
+      <form method="post" action="/purchases/mail/check" style="margin:0"><button class="btn">Controlla ora</button></form>{% else %}Lettura della posta non configurata{% if folder %}<form method="post" action="/purchases/mail/check" style="margin:0"><button class="btn">Controlla ora</button></form>{% endif %}{% endif %}</div>
   </div>
   <br/>
   <form method="get" class="row">

@@ -38,9 +38,16 @@ services:
       PN_MAIL_USER: ${PN_MAIL_USER:-}
       PN_MAIL_PASSWORD: ${PN_MAIL_PASSWORD:-}
       PN_MAIL_MINUTES: ${PN_MAIL_MINUTES:-15}
+      # Partita IVA dell'azienda: distingue le fatture ricevute da quelle emesse.
+      PN_COMPANY_VAT: ${PN_COMPANY_VAT:-}
+      # Cartella di documenti da leggere, montata in sola lettura (vedi volumes). Vuoto = spenta.
+      PN_FOLDER: ${PN_FOLDER:-}
       APP_ENV: prod
     depends_on:
       db:
         condition: service_healthy
+    # Per leggere una cartella: PN_FOLDER=/documenti e
+    # volumes:
+    #   - /percorso/documenti:/documenti:ro
     ports:
       - "8088:8000"

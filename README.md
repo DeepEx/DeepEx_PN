@@ -94,6 +94,11 @@ Serve a sapere quanto si spende e per che cosa: non è la contabilità ufficiale
   fatture (IMAP, sola lettura: nessuna mail viene segnata, spostata o cancellata). Le fatture
   DigiKey (UE, in euro), Blue Robotics e Pure Pro Technology si registrano da sole e restano da confermare; gli altri file compaiono
   in **In arrivo**, da registrare a mano. Se la lettura si ferma, la pagina lo segnala.
+- **Fatture elettroniche**: gli XML ricevuti si registrano da soli (serve `PN_COMPANY_VAT`). L'IVA
+  all'importazione anticipata dal corriere non conta come costo. Fatture emesse, autofatture e
+  ricevute dello SdI vengono ignorate.
+- **Cartella**: con `PN_FOLDER` l'app legge una cartella montata in sola lettura, sottocartelle
+  comprese. Registra ciò che riconosce e mostra i nomi dei PDF rimasti fuori.
 - **Categoria e progetto** vengono proposti in base agli acquisti precedenti dello stesso fornitore.
 - **File**: PDF e allegati stanno nel database (massimo 15 MB l'uno), quindi entrano nel backup.
 

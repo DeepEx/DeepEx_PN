@@ -2,6 +2,7 @@
 
 La casella si apre in sola lettura (EXAMINE) e i messaggi si scaricano con PEEK: nessuna mail
 viene segnata come letta, spostata o cancellata. Senza PN_MAIL_USER e PN_MAIL_PASSWORD e spenta.
+Lo stesso giro legge anche la cartella dei documenti (PN_FOLDER), se configurata.
 """
 from __future__ import annotations
 
@@ -17,8 +18,9 @@ from datetime import date, datetime, timezone
 
 from sqlalchemy.orm import Session
 
+import folder_reader
 from models import MailState
-from purchase_inbox import NO_RATE, UNKNOWN, retry_waiting, store_file
+from purchase_inbox import NO_RATE, retry_waiting, store_file
 
 log = logging.getLogger("uvicorn.error")
 MAX_MAIL = 40 * 1024 * 1024
@@ -140,23 +142,26 @@ def check_mail(db: Session, cfg: dict, open_box=connect) -> int:
     return count
 
 
-def _loop(make_session, cfg: dict, seconds: int) -> None:
-    reasons = (UNKNOWN, NO_RATE)  # al primo giro si rilegge anche cio che la versione precedente non riconosceva
+def _loop(make_session, cfg: dict | None, seconds: int) -> None:
+    reasons = ()  # al primo giro si rilegge tutto cio che la versione o la configurazione precedente non leggeva
     while True:
         wake.clear()
         try:
             with make_session() as db:
-                retry_waiting(db, *reasons)
-                reasons = (NO_RATE,)
-                check_mail(db, cfg)
+                now, reasons = reasons, (NO_RATE,)  # un file che fa fallire la rilettura non blocca i giri seguenti
+                retry_waiting(db, *now)
+                if cfg is not None:
+                    check_mail(db, cfg)
+                if (root := folder_reader.folder()) is not None:
+                    folder_reader.check_folder(db, root)
         except Exception:
-            log.exception("Posta: controllo fallito, riprovo al prossimo giro")
+            log.exception("Posta e cartella: controllo fallito, riprovo al prossimo giro")
         wake.wait(seconds)
 
 
 def start(make_session) -> bool:
     cfg = settings()
-    if cfg is None:
+    if cfg is None and folder_reader.folder() is None:
         return False
     raw = os.environ.get("PN_MAIL_MINUTES", "").strip()
     minutes = max(int(raw), 5) if raw.isdecimal() else 15
