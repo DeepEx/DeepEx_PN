@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="card">
-  <div class="row" style="justify-content:space-between"><div class="h1">Categorie e destinazioni</div><a class="btn" href="/purchases">← Spese</a></div>
+  <div class="row" style="justify-content:space-between"><div class="h1">Categorie e progetti</div><a class="btn" href="/purchases">← Spese</a></div>
   {% if error %}<div class="pill" style="border-color: rgba(255,79,109,.35); color: var(--danger);">{{ error }}</div><br/><br/>{% endif %}
   <div class="grid">
-    {% for kind, title, hint, tags in [("CATEGORIA", "Categorie", "Che cosa è la spesa", categories), ("DESTINAZIONE", "Destinazioni", "Per che cosa è stata fatta", destinations)] %}
+    {% for kind, title, hint, tags in [("CATEGORIA", "Categorie", "Che cosa è la spesa", categories), ("PROGETTO", "Progetti e commesse", "Per che cosa è stata fatta: R&D, una commessa, oppure Generale", projects)] %}
     <div class="card" style="padding:14px">
       <div class="h2">{{ title }}</div><div class="help">{{ hint }}</div><br/>
       <table class="table">{% for t in tags %}<tr><td>{{ t.name }}</td><td style="text-align:right"><form method="post" action="/purchases/tags/{{ t.id }}/delete" style="margin:0"><button class="btn">Elimina</button></form></td></tr>{% endfor %}</table>

@@ -6,7 +6,7 @@
     <div class="row">
       <a class="btn primary" href="/purchases/new">Nuova spesa</a>
       <a class="btn" href="/purchases/report{% if year %}?year={{ year }}{% endif %}">Riepilogo</a>
-      <a class="btn" href="/purchases/tags">Categorie</a>
+      <a class="btn" href="/purchases/tags">Categorie e progetti</a>
       <a class="btn" href="/purchases/export.csv?year={{ year or '' }}&q={{ q|urlencode }}&todo={{ todo|urlencode }}">Esporta CSV</a>
     </div>
   </div>

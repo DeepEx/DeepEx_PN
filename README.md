@@ -82,9 +82,9 @@ Serve a sapere quanto si spende e per che cosa: non è la contabilità ufficiale
 - **Inserimento**: si incollano le righe copiate dalla pagina dell'ordine DigiKey, intestazione
   compresa, oppure si descrive una spesa semplice. Se quantità, prezzi e totale parziale non
   tornano, non viene salvato niente.
-- **Destinazioni**: ogni riga ha una categoria, una destinazione (progetto, magazzino) e, se
-  serve, un P/N. Il P/N può essere l'articolo comprato o quello che il materiale serve a
-  costruire. Una riga si può dividere tra più destinazioni.
+- **Progetti e commesse**: ogni riga ha una categoria, un progetto (all'inizio R&D e Generale, gli
+  altri si aggiungono da **Categorie e progetti**) e, se serve, un P/N. Il P/N può essere l'articolo comprato o quello che il materiale serve a
+  costruire. Una riga si può dividere tra più progetti.
 - **Costi**: spedizione e dazi si ripartiscono in proporzione all'importo; il cambio resta
   fissato sul documento. Nessuna spesa modifica il costo standard di un P/N.
 - **Scadenza TD18**: per la merce UE è il 15 del mese dopo la ricezione. È un promemoria,

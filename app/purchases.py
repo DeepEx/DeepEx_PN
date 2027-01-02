@@ -1,4 +1,4 @@
-"""Fatture e spese: documenti, righe, destinazioni e riepiloghi.
+"""Fatture e spese: documenti, righe, progetti e riepiloghi.
 
 Non e la contabilita ufficiale. Nessuna spesa modifica il costo standard di un P/N.
 """
@@ -41,7 +41,8 @@ REGIMES = {
 SEED = {
     "CATEGORIA": ("Componenti e materiali", "Lavorazioni e montaggio", "Attrezzatura", "Software",
                   "Commercialista e consulenze", "Trasferte", "Utenze", "Varie"),
-    "DESTINAZIONE": ("Calypso", "Faro", "deepDrive", "Laboratorio", "Magazzino", "Generale"),
+    # "Generale" raccoglie i costi della societa che non sono di un progetto
+    "PROGETTO": ("R&D", "Generale"),
 }
 UNASSIGNED = "Da assegnare"
 
@@ -93,7 +94,7 @@ def doc_eur(doc: PurchaseDocument) -> Decimal:
 
 
 def is_open(line: PurchaseLine) -> bool:
-    return line.category_id is None or line.destination_id is None
+    return line.category_id is None or line.project_id is None
 
 
 def td18_deadline(doc: PurchaseDocument) -> date | None:
@@ -224,14 +225,14 @@ def _tag_id(db: Session, raw, kind: str) -> int | None:
         return None
     tag = db.get(PurchaseTag, int(raw)) if raw.isdecimal() else None
     if tag is None or tag.kind != kind:
-        raise ValueError("Categoria o destinazione non valida.")
+        raise ValueError("Categoria o progetto non valido.")
     return tag.id
 
 
 def _tags(db: Session) -> dict:
     rows = db.query(PurchaseTag).order_by(PurchaseTag.name).all()
     return {"categories": [t for t in rows if t.kind == "CATEGORIA"],
-            "destinations": [t for t in rows if t.kind == "DESTINAZIONE"]}
+            "projects": [t for t in rows if t.kind == "PROGETTO"]}
 
 
 # --- pagine ------------------------------------------------------------------
@@ -244,7 +245,7 @@ def _period(year: str, db: Session) -> tuple[int | None, list[int]]:
 def _documents(db: Session, year: int | None):
     q = db.query(PurchaseDocument).options(
         selectinload(PurchaseDocument.lines).joinedload(PurchaseLine.category),
-        selectinload(PurchaseDocument.lines).joinedload(PurchaseLine.destination))
+        selectinload(PurchaseDocument.lines).joinedload(PurchaseLine.project))
     if year:
         q = q.filter(PurchaseDocument.doc_date.between(date(year, 1, 1), date(year, 12, 31)))
     return q.order_by(PurchaseDocument.doc_date.desc(), PurchaseDocument.id.desc())
@@ -322,7 +323,7 @@ def purchases_report(request: Request, year: str = "", user: str = Depends(page_
     cells: dict = defaultdict(Decimal)
     for doc in _documents(db, selected).all():
         for l in doc.lines:
-            cells[(l.category.name if l.category else UNASSIGNED, l.destination.name if l.destination else UNASSIGNED)] += line_eur(doc, l)
+            cells[(l.category.name if l.category else UNASSIGNED, l.project.name if l.project else UNASSIGNED)] += line_eur(doc, l)
         if doc.extra_cost and not lines_total(doc):  # niente su cui ripartire: resta visibile
             cells[(UNASSIGNED, UNASSIGNED)] += doc_eur(doc)
 
@@ -332,7 +333,7 @@ def purchases_report(request: Request, year: str = "", user: str = Depends(page_
     table = [{"name": c, "cells": [cells.get((c, d)) for d in dests],
               "total": sum((v for k, v in cells.items() if k[0] == c), Decimal(0))} for c in cats]
     return templates.TemplateResponse("purchases_report.html", {
-        "request": request, "user": user, "years": years, "year": selected, "destinations": dests, "table": table,
+        "request": request, "user": user, "years": years, "year": selected, "projects": dests, "table": table,
         "column_totals": [sum((v for k, v in cells.items() if k[1] == d), Decimal(0)) for d in dests],
         "total": sum(cells.values(), Decimal(0))})
 
@@ -357,14 +358,14 @@ def purchases_export(year: str = "", q: str = "", todo: str = "", user: str = De
     w = csv.writer(out, delimiter=";")
     w.writerow(["Data", "Ricevuta", "Tipo", "Fornitore", "Numero", "Regime IVA", "Valuta", "Cambio", "Pagata il", "Allo studio il", "File",
                 "Riga", "Codice fornitore", "Codice produttore", "Descrizione", "Quantità", "Importo riga", "Costo EUR con spese",
-                "Categoria", "Destinazione", "P/N", "Uso P/N"])
+                "Categoria", "Progetto", "P/N", "Uso P/N"])
     for d in _filtered(db, selected, q, todo):
         head = [d.doc_date, d.received_date or "", KINDS[d.kind], _csv_text(d.counterparty), _csv_text(d.number), REGIMES[d.vat_regime],
                 d.currency, _csv_num(d.rate_to_eur, "0.00000001"), d.paid_on or "", d.sent_on or "", _csv_text(d.file_ref)]
         for l in d.lines:
             w.writerow(head + [l.line_no, _csv_text(l.supplier_code), _csv_text(l.mpn), _csv_text(l.description), _csv_num(l.qty, "0.0001"),
                                _csv_num(-l.amount if d.kind == "NOTA_CREDITO" else l.amount), _csv_num(line_eur(d, l), "0.0001"),
-                               _csv_text(l.category.name if l.category else None), _csv_text(l.destination.name if l.destination else None),
+                               _csv_text(l.category.name if l.category else None), _csv_text(l.project.name if l.project else None),
                                _csv_text(l.pn), l.pn_use or ""])
     return Response("\ufeff" + out.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="spese-{selected or "tutte"}.csv"'})
@@ -394,7 +395,7 @@ def tag_delete(tag_id: int, user: str = Depends(page_user), db: Session = Depend
     tag = db.get(PurchaseTag, tag_id)
     if tag:
         used = db.query(func.count(PurchaseLine.id)).filter(
-            or_(PurchaseLine.category_id == tag_id, PurchaseLine.destination_id == tag_id)).scalar()
+            or_(PurchaseLine.category_id == tag_id, PurchaseLine.project_id == tag_id)).scalar()
         if used:
             return RedirectResponse("/purchases/tags?err=" + quote(f"{tag.name} è usata da {used} righe: non si può eliminare."), status_code=303)
         db.delete(tag)
@@ -423,20 +424,20 @@ def purchase_detail(doc_id: int, request: Request, msg: str = "", user: str = De
 
 @router.post("/purchases/{doc_id}/assign")
 def purchase_assign(doc_id: int, request: Request, user: str = Depends(page_user), form=Depends(form_data), db: Session = Depends(get_db)):
-    """Salva le destinazioni di tutte le righe; se una e sbagliata non salva niente."""
+    """Salva categoria, progetto e P/N di tutte le righe; se una e sbagliata non salva niente."""
     doc = db.get(PurchaseDocument, doc_id)
     if not doc:
         return RedirectResponse("/purchases", status_code=303)
     try:
         bulk_cat = _tag_id(db, form.get("bulk_category"), "CATEGORIA")
-        bulk_dest = _tag_id(db, form.get("bulk_destination"), "DESTINAZIONE")
+        bulk_dest = _tag_id(db, form.get("bulk_project"), "PROGETTO")
         doc_types = document_types(db)
         for l in list(doc.lines):
             if f"category_{l.id}" not in form:
                 continue  # riga aggiunta da un'altra scheda dopo l'apertura della pagina
             picked = f"pick_{l.id}" in form
             category = bulk_cat if picked and bulk_cat else _tag_id(db, form.get(f"category_{l.id}"), "CATEGORIA")
-            destination = bulk_dest if picked and bulk_dest else _tag_id(db, form.get(f"destination_{l.id}"), "DESTINAZIONE")
+            project = bulk_dest if picked and bulk_dest else _tag_id(db, form.get(f"project_{l.id}"), "PROGETTO")
             pn = str(form.get(f"pn_{l.id}") or "").strip() or None
             if pn:
                 part = db.get(PartNumber, pn)
@@ -456,7 +457,7 @@ def purchase_assign(doc_id: int, request: Request, user: str = Depends(page_user
                     description=l.description, customer_ref=l.customer_ref, qty=moved, amount=part_amount, category_id=category))
                 l.qty -= moved
                 l.amount -= part_amount
-            l.category_id, l.destination_id, l.pn, l.pn_use = category, destination, pn, use if pn else None
+            l.category_id, l.project_id, l.pn, l.pn_use = category, project, pn, use if pn else None
     except ValueError as e:
         db.rollback()
         return _detail_page(request, db, user, db.get(PurchaseDocument, doc_id), error=str(e), form=form, status_code=400)

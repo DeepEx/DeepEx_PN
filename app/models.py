@@ -148,10 +148,10 @@ class ExchangeRate(Base):
 
 
 class PurchaseTag(Base):
-    """Voci con cui si classificano le righe di spesa: categorie e destinazioni (progetti, magazzino...)."""
+    """Voci con cui si classificano le righe di spesa: categorie e progetti o commesse."""
     __tablename__ = "purchase_tags"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    kind: Mapped[str] = mapped_column(String(12), nullable=False)  # CATEGORIA o DESTINAZIONE
+    kind: Mapped[str] = mapped_column(String(12), nullable=False)  # CATEGORIA o PROGETTO
     name: Mapped[str] = mapped_column(String(80), nullable=False)
 
     __table_args__ = (UniqueConstraint("kind", "name", name="uq_purchase_tag"),)
@@ -198,14 +198,14 @@ class PurchaseLine(Base):
     qty: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     category_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("purchase_tags.id"))
-    destination_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("purchase_tags.id"))
+    project_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("purchase_tags.id"))
     pn: Mapped[str | None] = mapped_column(String(80), ForeignKey("part_numbers.pn"), index=True)
     # ARTICOLO: la riga e proprio quel P/N. MATERIALE: la riga serve a costruire quel P/N.
     pn_use: Mapped[str | None] = mapped_column(String(10))
 
     document: Mapped["PurchaseDocument"] = relationship("PurchaseDocument", back_populates="lines")
     category: Mapped["PurchaseTag | None"] = relationship("PurchaseTag", foreign_keys=[category_id])
-    destination: Mapped["PurchaseTag | None"] = relationship("PurchaseTag", foreign_keys=[destination_id])
+    project: Mapped["PurchaseTag | None"] = relationship("PurchaseTag", foreign_keys=[project_id])
 
 
 class PNWriteRequest(Base):

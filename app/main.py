@@ -44,7 +44,7 @@ app.add_middleware(SessionMiddleware, secret_key=os.environ["SECRET_KEY"])
 # API di servizio read-only per DeepEx-Orchestrator (autenticazione Bearer,
 # separata dalla sessione browser).
 app.include_router(api_v1_router)
-# Fatture e spese: documenti di acquisto, righe e destinazioni.
+# Fatture e spese: documenti di acquisto, righe e progetti.
 app.include_router(purchases_router)
 app.add_exception_handler(LoginRequired, login_redirect)
 

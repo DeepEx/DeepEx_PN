@@ -46,7 +46,7 @@ def lines(engine, doc_id):
 def assign(client, doc_id, rows, status=303, **extra):
     data = dict(extra)
     for lid, values in rows.items():
-        data |= {f"category_{lid}": "", f"destination_{lid}": "", f"pn_{lid}": "", f"use_{lid}": "ARTICOLO"}
+        data |= {f"category_{lid}": "", f"project_{lid}": "", f"pn_{lid}": "", f"use_{lid}": "ARTICOLO"}
         data |= {f"{k}_{lid}": v for k, v in values.items()}
     r = client.post(f"/purchases/{doc_id}/assign", data=data, follow_redirects=False)
     assert r.status_code == status, r.text
@@ -120,9 +120,9 @@ def test_assign_split_and_cost_untouched(shop):
     c, e = shop
     doc_id = create(c, pasted=TABLE)
     cap, term = [l[0] for l in lines(e, doc_id)]
-    cat, calypso, stock = (tag(e, n) for n in ("Componenti e materiali", "Calypso", "Magazzino"))
-    assign(c, doc_id, {cap: {"pn": "ASM", "use": "MATERIALE", "category": cat, "destination": calypso},
-                       term: {"pn": "EUR10", "split": "5", "pick": "on"}}, bulk_category=cat, bulk_destination=stock)
+    cat, rnd, general = (tag(e, n) for n in ("Componenti e materiali", "R&D", "Generale"))
+    assign(c, doc_id, {cap: {"pn": "ASM", "use": "MATERIALE", "category": cat, "project": rnd},
+                       term: {"pn": "EUR10", "split": "5", "pick": "on"}}, bulk_category=cat, bulk_project=general)
     rows = lines(e, doc_id)
     assert sum(l[2] for l in rows) == Decimal("77.25")
     assert [(l[1], l[2], l[3]) for l in rows] == [(10, Decimal("0.63"), "ASM"), (30, Decimal("65.67"), "EUR10"), (5, Decimal("10.95"), None)]
@@ -144,7 +144,7 @@ def test_bad_assignment_saves_nothing(shop):
         db.commit()
     doc_id = create(c, pasted=TABLE)
     a, b = [l[0] for l in lines(e, doc_id)]
-    for bad in ({"pn": "INESISTENTE"}, {"pn": "DOC"}, {"split": "35"}, {"category": str(tag(e, "Calypso"))}):
+    for bad in ({"pn": "INESISTENTE"}, {"pn": "DOC"}, {"split": "35"}, {"category": str(tag(e, "R&D"))}):
         assert "Nessuna modifica salvata" in assign(c, doc_id, {a: {"pn": "EUR10"}, b: bad}, 400).text
     assert [l[3] for l in lines(e, doc_id)] == [None, None] and len(lines(e, doc_id)) == 2
 
@@ -170,8 +170,8 @@ def test_used_tag_and_deletes(shop):
     cat = tag(e, "Software")
     assign(c, doc_id, {lid: {"category": cat}})
     assert "non si può eliminare" in c.post(f"/purchases/tags/{cat}/delete").text
-    c.post("/purchases/tags", data={"kind": "DESTINAZIONE", "name": "Nuovo progetto"})
-    assert "esiste già" in c.post("/purchases/tags", data={"kind": "DESTINAZIONE", "name": "nuovo PROGETTO"}).text
+    c.post("/purchases/tags", data={"kind": "PROGETTO", "name": "Nuovo progetto"})
+    assert "esiste già" in c.post("/purchases/tags", data={"kind": "PROGETTO", "name": "nuovo PROGETTO"}).text
     c.post(f"/purchases/{doc_id}/delete")
     with Session(e) as db:
         assert db.query(PurchaseDocument).count() == 0 and db.query(PurchaseLine).count() == 0
