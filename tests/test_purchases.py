@@ -5,8 +5,8 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.orm import Session
 
-from test_costs import add_rate, ctx, login  # noqa: F401  (ctx e la fixture)
-from models import Abbreviation, PartNumber, PurchaseDocument, PurchaseLine, PurchaseTag
+from test_costs import add_rate, bom, ctx, login  # noqa: F401  (ctx e la fixture)
+from models import Abbreviation, PartNumber, PNHistory, PurchaseDocument, PurchaseLine, PurchaseTag
 from purchase_import import parse_order_table
 from purchases import line_eur, pn_purchases, seed_tags, td18_deadline
 
@@ -191,3 +191,56 @@ def test_login_required(ctx):
     for path in ("/purchases", "/purchases/new", "/purchases/1", "/purchases/report", "/purchases/export.csv", "/purchases/tags"):
         assert c.get(path, follow_redirects=False).headers["location"] == "/login"
     assert c.post("/purchases/1/delete", follow_redirects=False).headers["location"] == "/login"
+
+
+def cost(engine, pn):
+    with Session(engine) as db:
+        part = db.get(PartNumber, pn)
+        return part.costo_standard, part.valuta, db.query(PNHistory).filter_by(pn=pn, action="COST_FROM_PURCHASE").count()
+
+
+def test_empty_cost_is_filled_from_invoice(shop):
+    c, e = shop
+    add_rate(e)  # 1 USD = 0,8 EUR
+    with Session(e) as db:
+        db.get(PartNumber, "NONE").valuta = "USD"
+        db.commit()
+    doc_id = create(c, line_description="Pezzo", declared_net="110", extra_cost="10", currency="USD")
+    c.post(f"/purchases/{doc_id}/lines", data={"description": "Altri", "qty": "6", "amount": "100"})
+    a, b = [l[0] for l in lines(e, doc_id)]
+    assign(c, doc_id, {a: {"pn": "NONE", "use": "MATERIALE"}, b: {}})
+    assert cost(e, "NONE") == (None, "USD", 0)                        # il materiale non e il pezzo finito
+    r = assign(c, doc_id, {a: {"pn": "NONE"}, b: {"pn": "NONE"}})
+    assert "NONE%2024%2C00" in r.headers["location"]
+    assert cost(e, "NONE") == (Decimal(24), "EUR", 1)             # 210 USD x 0,8 / 7 pezzi, media delle due righe
+    assign(c, doc_id, {a: {"pn": "NONE"}, b: {}})
+    assert cost(e, "NONE") == (Decimal(24), "EUR", 1)             # ormai c'e: non cambia piu da solo
+
+
+def test_use_cost_button(shop):
+    c, e = shop
+    doc_id = create(c, line_description="Pezzo", declared_net="100")
+    line = lines(e, doc_id)[0][0]
+    use = lambda: c.post(f"/purchases/lines/{line}/use-cost", follow_redirects=False)
+    assign(c, doc_id, {line: {"pn": "EUR10"}})
+    assert cost(e, "EUR10")[0] == 10 and "Usa come costo" in c.get("/pn/EUR10").text
+    assert use().headers["location"] == "/pn/EUR10"
+    assert cost(e, "EUR10") == (Decimal(100), "EUR", 1) and "costo attuale" in c.get("/pn/EUR10").text
+    bom(e, ("ASM", "RES", 1))
+    assign(c, doc_id, {line: {"pn": "ASM"}})                          # ha una distinta
+    use()
+    assert cost(e, "ASM")[2] == 0 and "action=\"/purchases/lines" not in c.get("/pn/ASM").text
+
+
+def test_credit_note_and_obsolete_give_no_cost(shop):
+    c, e = shop
+    note = create(c, kind="NOTA_CREDITO", line_description="Reso", declared_net="50")
+    line = lines(e, note)[0][0]
+    assign(c, note, {line: {"pn": "NONE"}})
+    c.post(f"/purchases/lines/{line}/use-cost")
+    with Session(e) as db:
+        db.get(PartNumber, "NONE").stato = "OBSOLETO"
+        db.commit()
+    doc_id = create(c, number="INV-2", line_description="Pezzo", declared_net="50")
+    assign(c, doc_id, {lines(e, doc_id)[0][0]: {"pn": "NONE"}})
+    assert cost(e, "NONE")[::2] == (None, 0)

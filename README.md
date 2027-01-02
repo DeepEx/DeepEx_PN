@@ -87,7 +87,9 @@ Serve a sapere quanto si spende e per che cosa: non è la contabilità ufficiale
   costruire. Una riga si può dividere tra più progetti.
 - **Costi**: spedizione e dazi si ripartiscono in proporzione all'importo; il cambio resta
   fissato sul documento. Se non lo si scrive, si prende quello della BCE alla data del documento,
-  altrimenti quello della pagina Cambi; può differire di poco da quanto addebita la banca. Nessuna spesa modifica il costo standard di un P/N.
+  altrimenti quello della pagina Cambi; può differire di poco da quanto addebita la banca. Salvando le righe,
+  un P/N segnato «è questo P/N» e ancora senza costo né distinta prende il costo al pezzo in EUR. Un costo
+  già scritto cambia solo con **Usa come costo** nella scheda del P/N. Ogni modifica resta nello storico.
 - **Scadenza TD18**: per la merce UE è il 15 del mese dopo la ricezione. È un promemoria,
   la conferma spetta allo studio contabile.
 - **Posta**: con `PN_MAIL_USER` e `PN_MAIL_PASSWORD` l'app legge ogni 15 minuti la casella delle

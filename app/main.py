@@ -33,7 +33,7 @@ from models import Abbreviation, PartNumber
 from fastapi.responses import JSONResponse
 
 from api_v1 import router as api_v1_router
-from purchases import LoginRequired, login_redirect, pn_purchases, router as purchases_router, seed_tags, spending_by_supplier, supplier_spending
+from purchases import LoginRequired, can_take_cost, login_redirect, pn_purchases, router as purchases_router, seed_tags, spending_by_supplier, supplier_spending
 from dashboard import router as dashboard_router
 from web import templates
 import mailbox_reader
@@ -212,7 +212,7 @@ def pn_detail(pn: str, request: Request, db: Session = Depends(get_db)):
 
     return templates.TemplateResponse(
         "detail_pn.html",
-        {"request": request, "user": user, "item": item, "purchases": pn_purchases(db, pn)}
+        {"request": request, "user": user, "item": item, "purchases": pn_purchases(db, pn), "can_take_cost": can_take_cost(db, item)}
     )
 
 @app.post("/admin/abbreviations/import")
