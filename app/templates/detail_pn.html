@@ -89,14 +89,15 @@
     <div class="card" style="padding:14px; grid-column:1 / -1;">
       <div class="h2">Acquisti registrati</div>
       <table class="table">
-        <tr><th>Data</th><th>Fornitore</th><th>Documento</th><th>Riga</th><th>Uso</th><th>Quantità</th><th>Costo EUR</th><th>EUR al pezzo</th></tr>
+        <tr><th>Data</th><th>Fornitore</th><th>Documento</th><th>Riga</th><th>Uso</th><th>Quantità</th><th>Costo EUR</th><th>EUR al pezzo</th><th></th></tr>
         {% for p in purchases %}
         <tr><td>{{ p.date }}</td><td>{{ p.counterparty }}</td><td><a href="/purchases/{{ p.doc_id }}">{{ p.number or "senza numero" }}</a></td>
           <td>{{ p.description }}</td><td>{{ "Materiale" if p.use == "MATERIALE" else "Articolo" }}</td><td>{{ p.qty|dec(4, 0) }}</td><td>{{ p.eur|dec(2) }}</td>
-          <td>{% if p.unit_eur is not none %}{{ p.unit_eur|dec }}{% else %}—{% endif %}</td></tr>
+          <td>{% if p.unit_eur is not none %}{{ p.unit_eur|dec }}{% else %}—{% endif %}</td>
+          <td>{% if can_take_cost and p.unit_eur is not none and p.unit_eur > 0 %}{% if item.costo_standard is not none and item.valuta == "EUR" and item.costo_standard|dec == p.unit_eur|dec %}<span class="help">costo attuale</span>{% else %}<form method="post" action="/purchases/lines/{{ p.line_id }}/use-cost" style="margin:0"><button class="btn" onclick="return confirm('Costo standard: da {{ (item.costo_standard|dec ~ ' ' ~ (item.valuta or 'EUR')) if item.costo_standard is not none else 'vuoto' }} a {{ p.unit_eur|dec }} EUR?')">Usa come costo</button></form>{% endif %}{% endif %}</td></tr>
         {% endfor %}
       </table>
-      <div class="help">Spedizione e dazi sono già ripartiti. Il costo standard non cambia da solo: se serve, aggiornalo da Modifica.</div>
+      <div class="help">Spedizione e dazi sono già ripartiti. {% if can_take_cost %}Un costo standard vuoto si compila da solo con la prima fattura; uno già scritto cambia solo se premi «Usa come costo».{% else %}Il costo di questo P/N non si prende dalle fatture: ha una distinta oppure è obsoleto.{% endif %}</div>
     </div>
     {% endif %}
 

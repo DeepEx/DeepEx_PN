@@ -1,11 +1,13 @@
 """Fatture e spese: documenti, righe, progetti e riepiloghi.
 
-Non e la contabilita ufficiale. Nessuna spesa modifica il costo standard di un P/N.
+Non e la contabilita ufficiale. Una fattura compila il costo standard di un P/N
+solo se e vuoto; un costo gia scritto cambia solo con «Usa come costo».
 """
 from __future__ import annotations
 
 import csv
 import io
+import json
 import re
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
@@ -22,8 +24,8 @@ import mailbox_reader
 from auth import get_user
 from bom import document_types
 from db import get_db
-from models import MailState, PartNumber, PurchaseDocument, PurchaseFile, PurchaseLine, PurchaseTag, Supplier
-from numbers_it import parse_number, parse_positive
+from models import BOMItem, MailState, PartNumber, PNHistory, PurchaseDocument, PurchaseFile, PurchaseLine, PurchaseTag, Supplier
+from numbers_it import fmt_euro, parse_number, parse_positive
 from purchase_import import ParsedLine, parse_order_table
 from invoice_pdf import parse_invoice
 from purchase_inbox import MAX_FILE, WAITING, find_rate, spread_tags, store_file, suggest_tags
@@ -148,8 +150,44 @@ def pn_purchases(db: Session, pn: str) -> list[dict]:
         unit = eur / l.qty if l.pn_use == "ARTICOLO" and l.document.kind != "NOTA_CREDITO" else None
         result.append({"doc_id": l.document_id, "date": l.document.doc_date, "counterparty": l.document.counterparty,
                        "number": l.document.number, "description": l.description, "use": l.pn_use,
-                       "qty": l.qty, "eur": eur, "unit_eur": unit})
+                       "qty": l.qty, "eur": eur, "unit_eur": unit, "line_id": l.id})
     return result
+
+
+def can_take_cost(db: Session, part: PartNumber) -> bool:
+    """Con una distinta il costo viene dai componenti; gli obsoleti e i documenti non si toccano."""
+    return (part.stato != "OBSOLETO" and part.tipo_abbr not in document_types(db)
+            and db.query(BOMItem).filter_by(parent_pn=part.pn).first() is None)
+
+
+def set_cost(db: Session, part: PartNumber, unit: Decimal, doc: PurchaseDocument, user: str) -> bool:
+    """Scrive il costo al pezzo in EUR, con la fattura da cui viene nello storico del P/N."""
+    unit = unit.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
+    if not 0 < unit < MAX_AMOUNT:
+        return False
+    old = None if part.costo_standard is None else f"{part.costo_standard} {part.valuta or 'EUR'}"
+    part.costo_standard, part.valuta = unit, "EUR"
+    db.add(PNHistory(pn=part.pn, user=user, action="COST_FROM_PURCHASE", details_json=json.dumps(
+        {"modifiche": {"costo_standard": {"da": old, "a": f"{unit} EUR"}}, "spesa": doc.id, "documento": doc.number}, ensure_ascii=False)))
+    return True
+
+
+def fill_empty_costs(db: Session, doc: PurchaseDocument, user: str) -> list[str]:
+    """Da il costo ai P/N comprati con questa fattura che non ne hanno. Piu righe dello stesso P/N fanno media."""
+    if doc.kind == "NOTA_CREDITO":
+        return []
+    bought: dict[str, list[Decimal]] = {}
+    for l in doc.lines:
+        if l.pn and l.pn_use == "ARTICOLO":
+            row = bought.setdefault(l.pn, [Decimal(0), Decimal(0)])
+            row[0] += line_eur(doc, l)
+            row[1] += l.qty
+    filled = []
+    for pn, (eur, qty) in bought.items():
+        part = db.get(PartNumber, pn)
+        if part.costo_standard is None and can_take_cost(db, part) and set_cost(db, part, eur / qty, doc, user):
+            filled.append(f"{pn} {fmt_euro(part.costo_standard, 2 if part.costo_standard >= 1 else 4)} €")
+    return filled
 
 
 # --- lettura dei form --------------------------------------------------------
@@ -613,14 +651,31 @@ def purchase_assign(doc_id: int, request: Request, user: str = Depends(page_user
         db.rollback()
         return _detail_page(request, db, user, db.get(PurchaseDocument, doc_id), error=str(e), form=form, status_code=400)
     db.flush()
+    costed = fill_empty_costs(db, doc, user)
     filled = spread_tags(db, doc)
     done = "Righe salvate."
+    if costed:
+        done += f" Costo al pezzo compilato: {'; '.join(costed[:5])}{' e altri' if len(costed) > 5 else ''}."
     if filled:
         done += f" Compilate anche {filled} fatture dello stesso fornitore, da confermare." if filled > 1 else " Compilata anche un'altra fattura dello stesso fornitore, da confermare."
     if "confirm" in form:
         db.query(PurchaseFile).filter_by(document_id=doc_id, status="DA_CONTROLLARE").update({"status": "REGISTRATO"})
     db.commit()
     return RedirectResponse(("/purchases" if "confirm" in form else f"/purchases/{doc_id}") + "?msg=" + quote(done), status_code=303)
+
+
+@router.post("/purchases/lines/{line_id}/use-cost")
+def purchase_use_cost(line_id: int, user: str = Depends(page_user), db: Session = Depends(get_db)):
+    """«Usa come costo» nella scheda del P/N: sostituisce il costo con quello di questo acquisto."""
+    l = db.get(PurchaseLine, line_id)
+    if not l or not l.pn:
+        return RedirectResponse("/purchases", status_code=303)
+    pn = l.pn
+    part = db.get(PartNumber, pn)
+    if l.pn_use == "ARTICOLO" and l.document.kind != "NOTA_CREDITO" and can_take_cost(db, part):
+        set_cost(db, part, line_eur(l.document, l) / l.qty, l.document, user)
+        db.commit()
+    return RedirectResponse("/pn/" + quote(pn, safe=""), status_code=303)
 
 
 @router.post("/purchases/{doc_id}/lines")

@@ -53,7 +53,7 @@
     </table>
     </div>
     <datalist id="pns">{% for p in pns %}<option value="{{ p.pn }}">{{ p.descrizione or "" }}</option>{% endfor %}</datalist>
-    <div class="help">«Separa pezzi» divide la riga in due, così una parte può andare a un altro progetto o P/N. I costi includono la quota di spedizione e dazi.</div>
+    <div class="help">«Separa pezzi» divide la riga in due, così una parte può andare a un altro progetto o P/N. I costi includono la quota di spedizione e dazi. Se il P/N non ha ancora un costo né una distinta, «è questo P/N» glielo assegna.</div>
   </form>
   <br/>
   <form method="post" action="/purchases/{{ doc.id }}/lines" class="row">
