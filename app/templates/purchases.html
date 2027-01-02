@@ -24,7 +24,7 @@
       <td>{% if f.status == "DA_CONTROLLARE" %}<span class="badge rilasciato">{{ "Possibile doppione, da controllare" if f.message else "Registrata, da confermare" }}</span>{% if f.id not in ready and not f.message %}<div class="help">mancano categoria o progetto</div>{% endif %}{% else %}{{ f.message or "Da registrare" }}{% endif %}</td>
       <td><div class="row" style="justify-content:flex-end; gap:6px">
         {% if f.status == "DA_CONTROLLARE" %}<a class="btn primary" href="/purchases/{{ f.document_id }}">Controlla</a>
-        {% else %}<a class="btn primary" href="/purchases/new?file={{ f.id }}">Registra</a>{% if f.id in downloadable %}<a class="btn" href="/purchases/files/{{ f.id }}">Scarica</a>{% endif %}
+        {% else %}<a class="btn primary" href="{{ "/sales/new" if (f.message or "").startswith("Fattura emessa") else "/purchases/new?file=%d"|format(f.id) }}">Registra</a>{% if f.id in downloadable %}<a class="btn" href="/purchases/files/{{ f.id }}">Scarica</a>{% endif %}
         <form method="post" action="/purchases/files/{{ f.id }}/discard" style="margin:0"><button class="btn">Scarta</button></form>{% endif %}</div></td>
     </tr>
     {% endfor %}

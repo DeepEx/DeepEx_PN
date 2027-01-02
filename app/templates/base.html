@@ -1,7 +1,7 @@
 {% set path = request.url.path %}
 {% set areas = [
   ("Catalogo", "/pn", [("/pn", "Part number"), ("/pn/new", "Nuovo P/N"), ("/admin/abbreviations", "Abbreviazioni"), ("/admin/checks", "Controlli")]),
-  ("Gestionale", "/purchases", [("/purchases", "Spese"), ("/purchases/new", "Nuova spesa"), ("/purchases/report", "Riepilogo"), ("/suppliers", "Fornitori"),
+  ("Gestionale", "/purchases", [("/purchases", "Spese"), ("/purchases/new", "Nuova spesa"), ("/sales", "Ricavi"), ("/purchases/report", "Riepilogo"), ("/suppliers", "Fornitori"),
                                 ("/purchases/tags", "Categorie e progetti"), ("/admin/rates", "Cambi")])] %}
 {% set here = namespace(area=none, href="", label="Dashboard") %}
 {% for name, _, items in areas %}{% for href, label in items %}
@@ -13,7 +13,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ title or ("DeepEx – " ~ here.label if user else "DeepEx") }}</title>
-  <link rel="stylesheet" href="/static/styles.css?v=3">
+  <link rel="stylesheet" href="/static/styles.css?v=4">
 </head>
 <body>
   <div class="header">

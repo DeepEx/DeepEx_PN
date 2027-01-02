@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <div class="row" style="justify-content:space-between"><div class="h1">Ricavi</div><a class="btn primary" href="/sales/new">Nuovo ricavo</a></div>
+  {% if error %}<div class="error">{{ error }}</div><br/>{% endif %}
+  {% if message %}<div class="pill">{{ message }}</div><br/>{% endif %}
+  <form method="get" class="row">
+    <div class="field"><label>Anno</label><select name="year"><option value="">Tutti</option>{% for y in years %}<option {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Cerca</label><input name="q" value="{{ q }}" placeholder="cliente, numero, descrizione"></div>
+    <div class="field"><label>Mostra</label><select name="todo"><option value="">Tutti</option>
+      <option value="collect" {% if todo == "collect" %}selected{% endif %}>Da incassare</option>
+      <option value="assign" {% if todo == "assign" %}selected{% endif %}>Senza progetto</option></select></div>
+    <div class="field"><label>&nbsp;</label><button class="btn">Filtra</button></div>
+  </form>
+  <br/>
+  <form method="post" action="/sales/collected">
+  <div style="overflow-x:auto">
+  <table class="table">
+    <tr><th></th><th>Data</th><th>Cliente</th><th>Numero</th><th>Tipo</th><th class="num">Netto EUR</th><th>Progetto</th><th class="num">Da incassare</th><th>Scadenza</th></tr>
+    {% for r in rows %}
+    <tr>
+      <td>{% if r.open %}<input type="checkbox" name="pick" value="{{ r.inv.id }}" aria-label="Spunta {{ r.inv.number or r.inv.customer }}">{% endif %}</td>
+      <td>{{ r.inv.doc_date }}</td><td><a href="/sales/{{ r.inv.id }}"><b>{{ r.inv.customer }}</b></a></td><td class="mono"><a href="/sales/{{ r.inv.id }}">{{ r.inv.number or "—" }}</a></td>
+      <td>{{ kinds[r.inv.kind] }}</td><td class="num">{{ r.net|eur }}</td>
+      <td>{{ r.projects|join(", ") }}{% if r.assign %} <span class="badge bozza">da assegnare</span>{% endif %}</td>
+      <td class="num">{% if r.open %}{{ r.open|eur }}{% else %}—{% endif %}</td>
+      <td>{% if not r.open %}<span class="badge rilasciato">{{ "saldata" if r.inv.kind == "NOTA_CREDITO" else "incassata" }}{% if r.inv.collected_on %} {{ r.inv.collected_on }}{% endif %}</span>{% elif r.late %}<span class="badge obsoleto">scaduta {{ r.inv.due_date }}</span>{% else %}{{ r.inv.due_date or "non indicata" }}{% endif %}</td>
+    </tr>
+    {% else %}<tr><td colspan="9" class="help">Nessun ricavo.</td></tr>{% endfor %}
+    {% if rows %}<tr><td colspan="5"><b>Totale</b></td><td class="num"><b>{{ total|eur }}</b></td><td></td><td class="num"><b>{{ open|eur }}</b></td><td></td></tr>{% endif %}
+  </table>
+  </div>
+  {% if open %}<div class="row" style="margin-top:12px"><div class="field"><label>Incassati il</label><input type="date" name="collected_on" value="{{ today }}"></div><div class="field"><label>&nbsp;</label><button class="btn primary">Segna come incassati gli spuntati</button></div></div>{% endif %}
+  </form>
+  <div class="help">Il netto è senza IVA; da incassare è il totale con IVA, meno ritenute e split payment. Le fatture emesse in formato elettronico entrano da sole dalla cartella dei documenti e dalla posta.</div>
+</div>
+{% endblock %}

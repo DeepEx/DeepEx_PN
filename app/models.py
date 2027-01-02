@@ -226,6 +226,40 @@ class PurchaseFile(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class SalesInvoice(Base):
+    """Fattura emessa, nota di credito emessa o altro ricavo. Importi positivi, in EUR."""
+    __tablename__ = "sales_invoices"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)              # FATTURA, NOTA_CREDITO, ALTRO
+    customer: Mapped[str] = mapped_column(String(200), nullable=False)
+    number: Mapped[str | None] = mapped_column(String(80))
+    doc_date: Mapped[date] = mapped_column(Date, nullable=False)
+    vat_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    payable: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)   # quanto deve arrivare: IVA compresa, senza ritenute e split payment
+    due_date: Mapped[date | None] = mapped_column(Date)
+    collected: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False, default=Decimal(0))
+    collected_on: Mapped[date | None] = mapped_column(Date)                    # data dell'ultimo incasso
+    note: Mapped[str | None] = mapped_column(Text)
+    file_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("purchase_files.id"))
+    created_by: Mapped[str] = mapped_column(String(50), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    lines: Mapped[list["SalesLine"]] = relationship("SalesLine", back_populates="invoice", cascade="all, delete-orphan", order_by="SalesLine.id")
+
+
+class SalesLine(Base):
+    __tablename__ = "sales_lines"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    invoice_id: Mapped[int] = mapped_column(Integer, ForeignKey("sales_invoices.id", ondelete="CASCADE"), nullable=False, index=True)
+    description: Mapped[str] = mapped_column(String(500), nullable=False)
+    qty: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)    # IVA esclusa
+    project_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("purchase_tags.id"))
+
+    invoice: Mapped["SalesInvoice"] = relationship("SalesInvoice", back_populates="lines")
+    project: Mapped["PurchaseTag | None"] = relationship("PurchaseTag")
+
+
 class MailState(Base):
     """Fino a quale messaggio si e letta la casella delle fatture, ed esito dell'ultimo controllo."""
     __tablename__ = "mail_state"

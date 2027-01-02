@@ -24,11 +24,11 @@ import mailbox_reader
 from auth import get_user
 from bom import document_types
 from db import get_db
-from models import BOMItem, MailState, PartNumber, PNHistory, PurchaseDocument, PurchaseFile, PurchaseLine, PurchaseTag, Supplier
+from models import BOMItem, MailState, PartNumber, PNHistory, PurchaseDocument, PurchaseFile, PurchaseLine, PurchaseTag, SalesInvoice, SalesLine, Supplier
 from numbers_it import fmt_euro, parse_number, parse_positive
 from purchase_import import ParsedLine, parse_order_table
 from invoice_pdf import parse_invoice
-from purchase_inbox import MAX_FILE, WAITING, find_rate, spread_tags, store_file, suggest_tags
+from purchase_inbox import ISSUED, MAX_FILE, WAITING, find_rate, spread_tags, store_file, suggest_tags
 from web import templates
 
 router = APIRouter()
@@ -307,7 +307,7 @@ def _tags(db: Session) -> dict:
 # --- pagine ------------------------------------------------------------------
 
 def _period(year: str, db: Session) -> tuple[int | None, list[int]]:
-    years = sorted({d.year for (d,) in db.query(PurchaseDocument.doc_date).distinct()} | {date.today().year}, reverse=True)
+    years = sorted({d.year for col in (PurchaseDocument.doc_date, SalesInvoice.doc_date) for (d,) in db.query(col).distinct()} | {date.today().year}, reverse=True)
     return (int(year) if year.isdecimal() and int(year) in years else None), years
 
 
@@ -458,6 +458,8 @@ def files_upload(user: str = Depends(page_user), form=Depends(form_data), db: Se
         return RedirectResponse(f"{back}?err=" + quote(str(e)), status_code=303)
     if len(done) == 1 and done[0].document_id:
         back = f"/purchases/{done[0].document_id}"
+    if all((f.message or "").startswith(ISSUED) for f in done):
+        back = "/sales"
     return RedirectResponse(f"{back}?msg=" + quote(f"File salvati: {len(done)}."), status_code=303)
 
 
@@ -487,6 +489,7 @@ def mail_check(user: str = Depends(page_user)):
 
 @router.get("/purchases/report", response_class=HTMLResponse)
 def purchases_report(request: Request, year: str = "", user: str = Depends(page_user), db: Session = Depends(get_db)):
+    from sales import income_by_project, sales  # sales importa questo modulo
     selected, years = _period(year, db)
     cells: dict = defaultdict(Decimal)
     for doc in _documents(db, selected).all():
@@ -500,9 +503,14 @@ def purchases_report(request: Request, year: str = "", user: str = Depends(page_
     cats, dests = names(0), names(1)
     table = [{"name": c, "cells": [cells.get((c, d)) for d in dests],
               "total": sum((v for k, v in cells.items() if k[0] == c), Decimal(0))} for c in cats]
+    spent = {d: sum((v for k, v in cells.items() if k[1] == d), Decimal(0)) for d in dests}
+    income = income_by_project(sales(db, selected))
+    margins = [{"name": p, "income": income.get(p, Decimal(0)), "spent": spent.get(p, Decimal(0))}
+               for p in sorted({*spent, *income}, key=lambda n: (n == UNASSIGNED, n.lower()))]
     return templates.TemplateResponse("purchases_report.html", {
+        "margins": margins, "income_total": sum(income.values(), Decimal(0)),
         "request": request, "user": user, "years": years, "year": selected, "projects": dests, "table": table,
-        "column_totals": [sum((v for k, v in cells.items() if k[1] == d), Decimal(0)) for d in dests],
+        "column_totals": list(spent.values()),
         "total": sum(cells.values(), Decimal(0))})
 
 
@@ -564,6 +572,7 @@ def tag_delete(tag_id: int, user: str = Depends(page_user), db: Session = Depend
     if tag:
         used = db.query(func.count(PurchaseLine.id)).filter(
             or_(PurchaseLine.category_id == tag_id, PurchaseLine.project_id == tag_id)).scalar()
+        used += db.query(func.count(SalesLine.id)).filter_by(project_id=tag_id).scalar()
         if used:
             return RedirectResponse("/purchases/tags?err=" + quote(f"{tag.name} è usata da {used} righe: non si può eliminare."), status_code=303)
         db.delete(tag)

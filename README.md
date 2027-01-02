@@ -98,8 +98,8 @@ Serve a sapere quanto si spende e per che cosa: non è la contabilità ufficiale
   BotBlox, Arducam e venditori UE su Amazon si registrano da sole e restano da confermare; gli altri file compaiono
   in **In arrivo**, da registrare a mano. Se la lettura si ferma, la pagina lo segnala.
 - **Fatture elettroniche**: gli XML ricevuti si registrano da soli (serve `PN_COMPANY_VAT`). L'IVA
-  all'importazione anticipata dal corriere non conta come costo. Fatture emesse, autofatture e
-  ricevute dello SdI vengono ignorate.
+  all'importazione anticipata dal corriere non conta come costo. Autofatture e
+  ricevute dello SdI vengono ignorate; le fatture emesse vanno nei Ricavi.
 - **JLCPCB**: il PDF è un'immagine; si copia il testo della fattura dalla pagina web e si incolla in Spese.
 - **Fornitori**: la fattura si associa al fornitore per partita IVA, poi per nome. Se manca viene
   creato in anagrafica; i campi già compilati non cambiano. La sua scheda mostra le spese.
@@ -108,6 +108,9 @@ Serve a sapere quanto si spende e per che cosa: non è la contabilità ufficiale
 - **Conferma veloce**: assegnata una fattura, le altre dello stesso fornitore ancora da confermare si
   compilano da sole; «Conferma le già assegnate» le chiude insieme.
 - **Categoria e progetto** vengono proposti in base agli acquisti precedenti dello stesso fornitore.
+- **Ricavi** (`/sales`): le fatture emesse in XML entrano da sole, con progetto proposto se per quel cliente è
+  sempre lo stesso. Da incassare è il totale con IVA, meno ritenute e split payment; gli incassi si segnano a
+  mano, anche parziali. Il **Riepilogo** mostra ricavi, spese e margine per progetto.
 - **File**: PDF e allegati stanno nel database (massimo 15 MB l'uno), quindi entrano nel backup.
 
 Il repository è pubblico: fatture e prezzi reali stanno solo nel database, mai nei test.

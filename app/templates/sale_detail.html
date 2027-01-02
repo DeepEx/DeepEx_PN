@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block content %}
+{% macro val(key, saved) %}{{ form.get(key, "") if form else (saved if saved is not none else "") }}{% endmacro %}
+<div class="card">
+  <div class="row" style="justify-content:space-between">
+    <div><div class="h1">{{ inv.customer }}</div><div class="h2">{{ kinds[inv.kind] }} {{ inv.number or "" }} del {{ inv.doc_date }}</div></div>
+    <div class="row"><a class="btn" href="/sales">← Ricavi</a>{% if file %}<a class="btn" href="/purchases/files/{{ file.id }}">Scarica file</a>{% endif %}
+      <form method="post" action="/sales/{{ inv.id }}/delete" style="margin:0" onsubmit="return confirm('Eliminare questo ricavo? Non rientra da solo.')"><button class="btn danger">Elimina</button></form></div>
+  </div>
+  {% if error %}<div class="error">{{ error }} Nessuna modifica salvata.</div><br/>{% endif %}
+  {% if message %}<div class="pill">{{ message }}</div><br/>{% endif %}
+  <div class="help">Netto <b>{{ net|eur }} EUR</b>, IVA {{ inv.vat_amount|eur }}. Totale da incassare {{ inv.payable|eur }}, restano <b>{{ open|eur }}</b>.{% if late %} <span class="badge obsoleto">scaduta {{ inv.due_date }}</span>{% endif %}</div>
+  <br/>
+  <form method="post" action="/sales/{{ inv.id }}">
+    <div style="overflow-x:auto"><table class="table">
+      <tr><th>Riga</th><th class="num">Quantità</th><th class="num">Importo EUR</th><th>Progetto</th></tr>
+      {% for l in inv.lines %}<tr><td>{{ l.description }}</td><td class="num">{{ l.qty|dec(4, 0) }}</td><td class="num">{{ l.amount|eur }}</td>
+        <td class="field"><select name="project_{{ l.id }}" aria-label="Progetto">{% set chosen = val("project_%d" % l.id, l.project_id)|trim %}<option value="">da assegnare</option>{% for p in projects %}<option value="{{ p.id }}" {% if chosen == p.id|string %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></td></tr>{% endfor %}
+    </table></div>
+    <div class="row" style="margin-top:12px">
+      <div class="field"><label>Scadenza</label><input type="date" name="due_date" value="{{ val('due_date', inv.due_date) }}"></div>
+      <div class="field"><label>Incassato finora, EUR</label><input name="collected" value="{{ val('collected', inv.collected|dec_input(2)) }}"></div>
+      <div class="field"><label>Data dell'ultimo incasso</label><input type="date" name="collected_on" value="{{ val('collected_on', inv.collected_on) }}"></div>
+      <div class="field" style="flex:1"><label>Note</label><input name="note" value="{{ val('note', inv.note) }}"></div>
+      <div class="field"><label>&nbsp;</label><button class="btn primary">Salva</button></div>
+    </div>
+  </form>
+</div>
+{% endblock %}

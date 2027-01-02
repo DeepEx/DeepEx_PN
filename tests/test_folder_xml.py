@@ -46,6 +46,9 @@ def xml(rows, summary, kind="TD01", seller=SELLER, buyer=OWN, number="FT 1/26", 
 SIMPLE = xml([row("Piastra", "100.00", qty="2.00000000", code="A1"), row("Rif. DDT 12", "0.00")], [("100.00", "22.00")])
 
 
+ISSUED = xml([row("Consulenza", "200.00")], [("200.00", "44.00")], seller=OWN, buyer=SELLER, number="1/001")
+
+
 def test_plain_invoice():
     inv = parse_fattura(SIMPLE)
     assert (inv.supplier, inv.number, inv.doc_date, inv.total, inv.vat_amount, inv.kind, inv.supplier_vat) == \
@@ -72,7 +75,7 @@ def test_professional_fund_and_rounding():
 
 def test_other_xml_files():
     assert parse_fattura(b"<altro/>") is None
-    for data in (b"<x:FileMetadati xmlns:x='u'/>", xml([], [], seller=OWN, buyer=SELLER), xml([], [], kind="TD18", seller=SELLER)):
+    for data in (b"<x:FileMetadati xmlns:x='u'/>", ISSUED, xml([], [], kind="TD18", seller=SELLER)):
         with pytest.raises(NotAnExpense):
             parse_fattura(data)
 
@@ -112,7 +115,7 @@ def test_folder(shop, fake_pdf, tmp_path, monkeypatch):
     put(tmp_path, "acquisto/a.xml", SIMPLE)
     put(tmp_path, "acquisto/copia.pdf", pdf("la stessa fattura"))
     put(tmp_path, "acquisto/a_MT_001.xml", b"<FileMetadati/>")
-    put(tmp_path, "vendita/v.xml", xml([], [], seller=OWN, buyer=SELLER))
+    put(tmp_path, "vendita/v.xml", ISSUED)
     put(tmp_path, "estere/dk.pdf", pdf(TEXT))
     put(tmp_path, "estere/dk copia.pdf", pdf(TEXT))
     put(tmp_path, "estere/ignoto.pdf", pdf("estratto conto"))
@@ -120,8 +123,8 @@ def test_folder(shop, fake_pdf, tmp_path, monkeypatch):
     put(tmp_path, "estere/dhl.zip", b"PK")
     put(tmp_path, "@Recycle/x.xml", xml([row("X", "1.00")], [("1.00", "0.22")], number="99"))
     st = folder_reader.State()
-    assert scan(e, tmp_path, st) == 2
-    assert [f[:2] for f in files(e)] == [("a.xml", "DA_CONTROLLARE"), ("dk copia.pdf", "DA_CONTROLLARE")]
+    assert scan(e, tmp_path, st) == 3
+    assert [f[:2] for f in files(e)] == [("a.xml", "DA_CONTROLLARE"), ("dk copia.pdf", "DA_CONTROLLARE"), ("v.xml", "REGISTRATO")]
     assert set(st.unread) == {"estere/ignoto.pdf", "estere/dhl.zip"} and st.error is None
     with Session(e) as db:
         docs = db.query(PurchaseDocument).order_by(PurchaseDocument.id).all()
@@ -157,8 +160,8 @@ def test_xml_matches_an_expense_written_by_hand(shop):
         db.add(Supplier(name="Fabbro", piva=SELLER))
         db.commit()
     doc_id = create(c, counterparty="Fabbro", number="ft 1/26", line_description="x", declared_net="100", doc_date="2026-03-20", received_date="")
-    c.post("/purchases/files", files=[("files", ("a.xml", SIMPLE)), ("files", ("v.xml", xml([], [], seller=OWN, buyer=SELLER)))])
-    assert files(e) == [("a.xml", "REGISTRATO", doc_id), ("v.xml", "SCARTATO", None)]
+    c.post("/purchases/files", files=[("files", ("a.xml", SIMPLE)), ("files", ("v.xml", ISSUED))])
+    assert files(e) == [("a.xml", "REGISTRATO", doc_id), ("v.xml", "REGISTRATO", None)]
 
 
 def test_waiting_files_are_read_again_after_a_fix(shop, monkeypatch):

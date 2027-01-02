@@ -1,8 +1,20 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="card">
-  <div class="row" style="justify-content:space-between"><div class="h1">Riepilogo spese{% if year %} {{ year }}{% endif %}</div>
-    <form method="get" class="row"><div class="field"><select name="year" aria-label="Anno" onchange="this.form.submit()"><option value="">Tutti gli anni</option>{% for y in years %}<option {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></div><a class="btn" href="/purchases">← Elenco</a></form></div>
+  <div class="row" style="justify-content:space-between"><div class="h1">Riepilogo{% if year %} {{ year }}{% endif %}</div>
+    <form method="get" class="row"><div class="field"><select name="year" aria-label="Anno" onchange="this.form.submit()"><option value="">Tutti gli anni</option>{% for y in years %}<option {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></div></form></div>
+  <div style="overflow-x:auto; margin-top:10px">
+  <table class="table">
+    <tr><th>Margine per progetto, EUR</th><th class="num">Ricavi</th><th class="num">Spese</th><th class="num">Margine</th></tr>
+    {% for m in margins %}<tr><td>{{ m.name }}</td><td class="num">{{ m.income|eur }}</td><td class="num">{{ m.spent|eur }}</td><td class="num"><b>{{ (m.income - m.spent)|eur }}</b></td></tr>
+    {% else %}<tr><td colspan="4" class="help">Nessun movimento nel periodo.</td></tr>{% endfor %}
+    {% if margins %}<tr><td><b>Totale</b></td><td class="num"><b>{{ income_total|eur }}</b></td><td class="num"><b>{{ total|eur }}</b></td><td class="num"><b>{{ (income_total - total)|eur }}</b></td></tr>{% endif %}
+  </table>
+  </div>
+  <div class="help">Ricavi meno spese registrate, senza IVA e per data del documento. Non contiene il tuo lavoro, gli stipendi, le tasse e gli ammortamenti se non li registri come spese.</div>
+</div>
+<div class="card">
+  <div class="h1">Spese per categoria e progetto</div>
   <div style="overflow-x:auto">
   <table class="table">
     <tr><th>EUR, IVA esclusa</th>{% for d in projects %}<th>{{ d }}</th>{% endfor %}<th>Totale</th></tr>

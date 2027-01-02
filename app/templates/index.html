@@ -10,14 +10,18 @@
 
   <div class="card">
     <div class="row" style="justify-content:space-between">
-      <div class="h1">Spese {{ year }}</div>
-      <div class="row">{% for y, _ in years %}{% if years|length > 1 %}<a class="pill{% if y == year %} on{% endif %}" href="/?year={{ y }}">{{ y }}</a>{% endif %}{% endfor %}
+      <div class="h1">Conti {{ year }}</div>
+      <div class="row">{% if years|length > 1 %}{% for y in years %}<a class="pill{% if y == year %} on{% endif %}" href="/?year={{ y }}">{{ y }}</a>{% endfor %}{% endif %}
         <a class="btn" href="/purchases/new">Nuova spesa</a></div>
     </div>
-    <div class="hero">{{ total|eur }} €</div>
-    <div class="help">{{ count }} document{{ "o" if count == 1 else "i" }}, IVA esclusa. Le note di credito si sottraggono.</div>
-    <div class="columns" role="img" aria-label="Spese per mese: {% for m in months %}{{ m.name }} {{ m.eur|eur }}{{ ', ' if not loop.last }}{% endfor %}">
-      {% for m in months %}<div class="col" tabindex="0" data-tip="{{ m.name }} {{ year }}: {{ m.eur|eur }} €"><div class="plot"><span style="height:{{ '%.1f'|format(m.pct) }}%">{% if m.pct == 100 %}<em>{{ m.eur|eur(0) }} €</em>{% endif %}</span></div>{{ m.name }}</div>{% endfor %}
+    <div class="heroes">
+      <div><small><i class="key income"></i>Ricavi</small><div class="hero">{{ income|eur }} €</div></div>
+      <div><small><i class="key"></i>Spese</small><div class="hero">{{ total|eur }} €</div></div>
+      <div><small>Margine</small><div class="hero">{{ (income - total)|eur }} €</div></div>
+    </div>
+    <div class="help">{{ count }} document{{ "o" if count == 1 else "i" }} di spesa, IVA esclusa. Le note di credito si sottraggono.{% if to_collect %} Da incassare in tutto, IVA compresa: <a href="/sales?todo=collect"><b>{{ to_collect|eur }} €</b></a>.{% endif %}</div>
+    <div class="columns" role="img" aria-label="Ricavi e spese per mese: {% for m in months %}{{ m.name }} ricavi {{ m.income|eur }} spese {{ m.eur|eur }}{{ '; ' if not loop.last }}{% endfor %}">
+      {% for m in months %}<div class="col" tabindex="0" data-tip="{{ m.name }} {{ year }}: ricavi {{ m.income|eur }} €, spese {{ m.eur|eur }} €"><div class="plot"><span class="income" style="height:{{ '%.1f'|format(m.income_pct) }}%">{% if m.income_pct == 100 %}<em>{{ m.income|eur(0) }} €</em>{% endif %}</span><span style="height:{{ '%.1f'|format(m.pct) }}%">{% if m.pct == 100 and m.income_pct != 100 %}<em>{{ m.eur|eur(0) }} €</em>{% endif %}</span></div>{{ m.name }}</div>{% endfor %}
     </div>
   </div>
 </div>
@@ -28,7 +32,7 @@
     <div class="h2">{{ title }}, {{ year }}</div>
     {% for r in rows %}<div class="bar" data-tip="{{ r.name }}: {{ r.eur|eur }} €"><div><span>{{ r.name }}</span><b>{{ r.eur|eur }} €</b></div><div class="track"><span style="width:{{ '%.1f'|format(r.pct) }}%"></span></div></div>
     {% else %}<div class="help">Nessuna spesa.</div>{% endfor %}
-    {% if loop.first and rows %}<a class="help" href="/purchases/report?year={{ year }}">Tabella progetti e categorie ›</a>{% endif %}
+    {% if loop.first %}<a class="help" href="/purchases/report?year={{ year }}">Margine per progetto ›</a>{% endif %}
   </div>
   {% endfor %}
 </div>

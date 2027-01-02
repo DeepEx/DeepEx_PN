@@ -6,6 +6,7 @@
   --line:#27335f;
 
   --primary:#4f7cff;
+  --income:#19b37d;
   --danger:#ff4f6d;
   --ok:#33d17a;
   --warn:#ffcc66;
@@ -157,11 +158,15 @@ a:hover{ text-decoration:underline; }
 .todo span{ flex:1; }
 .todo small{ display:block; color:var(--warn); }
 .todo i{ color:var(--muted); font-style:normal; }
-.hero{ font-size:34px; font-weight:650; }
+.hero{ font-size:28px; font-weight:650; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.heroes{ display:flex; flex-wrap:wrap; gap:8px 36px; margin:6px 0; }
+.heroes small{ color:var(--muted); font-size:14px; }
+.key{ display:inline-block; width:10px; height:10px; margin-right:6px; border-radius:3px; background:var(--primary); }
+.key.income, .col .plot span.income{ background:var(--income); }
 .columns{ display:flex; margin-top:26px; }
 .col{ position:relative; flex:1; text-align:center; font-size:12px; color:var(--muted); }
-.col .plot{ height:150px; display:flex; align-items:flex-end; justify-content:center; border-bottom:1px solid var(--line); margin-bottom:6px; }
-.col .plot span{ position:relative; width:60%; max-width:38px; background:var(--primary); border-radius:4px 4px 0 0; }
+.col .plot{ height:150px; display:flex; align-items:flex-end; justify-content:center; gap:2px; border-bottom:1px solid var(--line); margin-bottom:6px; }
+.col .plot span{ position:relative; width:36%; max-width:20px; background:var(--primary); border-radius:4px 4px 0 0; }
 .col em{ position:absolute; bottom:100%; left:50%; transform:translate(-50%,-4px); font-style:normal; color:var(--text); white-space:nowrap; }
 .col:hover .plot span, .bar:hover .track span{ filter:brightness(1.25); }
 .bar{ position:relative; padding:7px 0; }
