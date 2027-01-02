@@ -74,6 +74,25 @@ curl -H "Authorization: Bearer replace-with-a-long-random-service-api-token" \
 - In `/api/v1/parts/{pn}/cost` il campo `valuta` e sempre `EUR`. Prima riportava
   la valuta del P/N, anche quando il totale sommava valute diverse.
 
+## Fatture e spese
+
+La pagina **Spese** (`/purchases`) registra fatture, note di credito e spese varie.
+Serve a sapere quanto si spende e per che cosa: non è la contabilità ufficiale.
+
+- **Inserimento**: si incollano le righe copiate dalla pagina dell'ordine DigiKey, intestazione
+  compresa, oppure si descrive una spesa semplice. Se quantità, prezzi e totale parziale non
+  tornano, non viene salvato niente.
+- **Destinazioni**: ogni riga ha una categoria, una destinazione (progetto, magazzino) e, se
+  serve, un P/N. Il P/N può essere l'articolo comprato o quello che il materiale serve a
+  costruire. Una riga si può dividere tra più destinazioni.
+- **Costi**: spedizione e dazi si ripartiscono in proporzione all'importo; il cambio resta
+  fissato sul documento. Nessuna spesa modifica il costo standard di un P/N.
+- **Scadenza TD18**: per la merce UE è il 15 del mese dopo la ricezione. È un promemoria,
+  la conferma spetta allo studio contabile.
+- **File**: il PDF non viene caricato, si annota solo dove si trova.
+
+Il repository è pubblico: fatture e prezzi reali stanno solo nel database, mai nei test.
+
 ## Struttura
 
 ```text

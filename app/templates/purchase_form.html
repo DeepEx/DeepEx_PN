@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <div class="h1">{{ "Modifica documento" if doc else "Nuova spesa" }}</div>
+  {% if error %}<div class="pill" style="border-color: rgba(255,79,109,.35); color: var(--danger);">{{ error }}</div><br/>{% endif %}
+  <form method="post" action="{{ '/purchases/%d/edit' % doc.id if doc else '/purchases/new' }}">
+    {% if not doc %}
+    <div class="field"><label>Righe dell'ordine: copia la tabella da DigiKey, intestazione compresa</label>
+      <textarea name="pasted" rows="6" class="mono">{{ v.pasted }}</textarea></div>
+    <div class="field" style="margin-top:10px"><label>Oppure, per una spesa semplice: che cosa hai pagato</label>
+      <input name="line_description" value="{{ v.line_description }}" placeholder="es: canone software, biglietto del treno"></div>
+    <br/>
+    {% endif %}
+    <div class="grid">
+      <div class="field"><label>Fornitore</label><input name="counterparty" list="suppliers" value="{{ v.counterparty }}" maxlength="200" required>
+        <datalist id="suppliers">{% for s in suppliers %}<option value="{{ s.name }}">{% endfor %}</datalist></div>
+      <div class="field"><label>Tipo</label><select name="kind">{% for k, label in kinds.items() %}<option value="{{ k }}" {% if k == v.kind %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Numero</label><input name="number" value="{{ v.number }}" maxlength="80"></div>
+      <div class="field"><label>Regime IVA</label><select name="vat_regime">{% for k, label in regimes.items() %}<option value="{{ k }}" {% if k == v.vat_regime %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Data del documento</label><input type="date" name="doc_date" value="{{ v.doc_date }}" required></div>
+      <div class="field"><label>Ricevuta il</label><input type="date" name="received_date" value="{{ v.received_date }}"></div>
+      <div class="field"><label>Imponibile scritto sul documento (spedizione compresa, IVA esclusa)</label><input name="declared_net" value="{{ v.declared_net }}" placeholder="es: 158,26"></div>
+      <div class="field"><label>Di cui spedizione e dazi, da ripartire sulle righe</label><input name="extra_cost" value="{{ v.extra_cost }}" placeholder="0"></div>
+      <div class="field"><label>IVA scritta sul documento</label><input name="vat_amount" value="{{ v.vat_amount }}"></div>
+      <div class="field"><label>Valuta e cambio (quanti EUR vale 1 unità; vuoto = pagina Cambi)</label>
+        <div class="row" style="flex-wrap:nowrap"><input name="currency" value="{{ v.currency }}" maxlength="3" style="width:90px"><input name="rate_to_eur" value="{{ v.rate_to_eur }}" placeholder="solo se non EUR"></div></div>
+      <div class="field"><label>Pagata il</label><input type="date" name="paid_on" value="{{ v.paid_on }}"></div>
+      <div class="field"><label>Consegnata allo studio il</label><input type="date" name="sent_on" value="{{ v.sent_on }}"></div>
+      <div class="field"><label>Dove si trova il file</label><input name="file_ref" value="{{ v.file_ref }}" maxlength="500" placeholder="nome del PDF o indirizzo"></div>
+      <div class="field"><label>Note</label><input name="note" value="{{ v.note }}"></div>
+    </div>
+    <br/>
+    <button class="btn primary">Salva</button>
+    <a class="btn" href="{{ '/purchases/%d' % doc.id if doc else '/purchases' }}">Annulla</a>
+  </form>
+</div>
+{% endblock %}

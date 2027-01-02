@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <div class="row" style="justify-content:space-between"><div class="h1">Riepilogo spese{% if year %} {{ year }}{% endif %}</div>
+    <form method="get" class="row"><div class="field"><select name="year" aria-label="Anno" onchange="this.form.submit()"><option value="">Tutti gli anni</option>{% for y in years %}<option {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></div><a class="btn" href="/purchases">← Elenco</a></form></div>
+  <div style="overflow-x:auto">
+  <table class="table">
+    <tr><th>EUR, IVA esclusa</th>{% for d in destinations %}<th>{{ d }}</th>{% endfor %}<th>Totale</th></tr>
+    {% for r in table %}<tr><td>{{ r.name }}</td>{% for c in r.cells %}<td>{% if c is not none %}{{ c|dec(2) }}{% else %}—{% endif %}</td>{% endfor %}<td><b>{{ r.total|dec(2) }}</b></td></tr>
+    {% else %}<tr><td colspan="2" class="help">Nessuna spesa nel periodo.</td></tr>{% endfor %}
+    {% if table %}<tr><td><b>Totale</b></td>{% for c in column_totals %}<td><b>{{ c|dec(2) }}</b></td>{% endfor %}<td><b>{{ total|dec(2) }}</b></td></tr>{% endif %}
+  </table>
+  </div>
+  <div class="help">Per data del documento. Spedizione e dazi sono ripartiti sulle righe in proporzione all'importo.</div>
+</div>
+{% endblock %}

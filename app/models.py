@@ -147,6 +147,67 @@ class ExchangeRate(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
+class PurchaseTag(Base):
+    """Voci con cui si classificano le righe di spesa: categorie e destinazioni (progetti, magazzino...)."""
+    __tablename__ = "purchase_tags"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(12), nullable=False)  # CATEGORIA o DESTINAZIONE
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+
+    __table_args__ = (UniqueConstraint("kind", "name", name="uq_purchase_tag"),)
+
+
+class PurchaseDocument(Base):
+    """Fattura, nota di credito o altra spesa. Gli importi sono nella valuta del documento, IVA esclusa."""
+    __tablename__ = "purchase_documents"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    supplier_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("suppliers.id"))
+    counterparty: Mapped[str] = mapped_column(String(200), nullable=False)
+    number: Mapped[str | None] = mapped_column(String(80))
+    doc_date: Mapped[date] = mapped_column(Date, nullable=False)
+    received_date: Mapped[date | None] = mapped_column(Date)
+    vat_regime: Mapped[str] = mapped_column(String(20), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="EUR")
+    rate_to_eur: Mapped[Decimal] = mapped_column(Numeric(18, 8), nullable=False)  # cambio fissato sul documento
+    extra_cost: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)   # spedizione e dazi, ripartiti sulle righe
+    declared_net: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))          # imponibile scritto sul documento
+    vat_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    paid_on: Mapped[date | None] = mapped_column(Date)
+    sent_on: Mapped[date | None] = mapped_column(Date)                            # consegna allo studio contabile
+    file_ref: Mapped[str | None] = mapped_column(String(500))
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(String(50), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    lines: Mapped[list["PurchaseLine"]] = relationship(
+        "PurchaseLine", back_populates="document", cascade="all, delete-orphan",
+        order_by="(PurchaseLine.line_no, PurchaseLine.id)")
+
+
+class PurchaseLine(Base):
+    __tablename__ = "purchase_lines"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    document_id: Mapped[int] = mapped_column(Integer, ForeignKey("purchase_documents.id", ondelete="CASCADE"), nullable=False, index=True)
+    line_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    supplier_code: Mapped[str | None] = mapped_column(String(120))
+    mpn: Mapped[str | None] = mapped_column(String(120))
+    manufacturer: Mapped[str | None] = mapped_column(String(160))
+    description: Mapped[str] = mapped_column(String(500), nullable=False)
+    customer_ref: Mapped[str | None] = mapped_column(String(300))
+    qty: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    category_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("purchase_tags.id"))
+    destination_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("purchase_tags.id"))
+    pn: Mapped[str | None] = mapped_column(String(80), ForeignKey("part_numbers.pn"), index=True)
+    # ARTICOLO: la riga e proprio quel P/N. MATERIALE: la riga serve a costruire quel P/N.
+    pn_use: Mapped[str | None] = mapped_column(String(10))
+
+    document: Mapped["PurchaseDocument"] = relationship("PurchaseDocument", back_populates="lines")
+    category: Mapped["PurchaseTag | None"] = relationship("PurchaseTag", foreign_keys=[category_id])
+    destination: Mapped["PurchaseTag | None"] = relationship("PurchaseTag", foreign_keys=[destination_id])
+
+
 class PNWriteRequest(Base):
     __tablename__ = "pn_write_requests"
     key: Mapped[str] = mapped_column(String(128), primary_key=True)

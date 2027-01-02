@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% macro val(name, saved) %}{{ form.get(name, "") if form and name in form else (saved if saved is not none else "") }}{% endmacro %}
+{% macro options(tags, selected) %}<option value="">—</option>{% for t in tags %}<option value="{{ t.id }}" {% if t.id|string == selected|string|trim %}selected{% endif %}>{{ t.name }}</option>{% endfor %}{% endmacro %}
+{% block content %}
+<div class="card">
+  <div class="row" style="justify-content:space-between">
+    <div><div class="h1">{{ doc.counterparty }}</div><div class="h2">{{ kinds[doc.kind] }} {{ doc.number or "" }} del {{ doc.doc_date }}</div></div>
+    <div class="row">
+      <a class="btn" href="/purchases">← Elenco</a>
+      <a class="btn" href="/purchases/{{ doc.id }}/edit">Modifica dati</a>
+      <form method="post" action="/purchases/{{ doc.id }}/delete" style="margin:0" onsubmit="return confirm('Eliminare il documento e tutte le sue righe?')"><button class="btn danger">Elimina</button></form>
+    </div>
+  </div>
+  {% if error %}<div class="pill" style="border-color: rgba(255,79,109,.35); color: var(--danger);">{{ error }} Nessuna modifica salvata.</div><br/>{% endif %}
+  {% if message %}<div class="pill">{{ message }}</div><br/>{% endif %}
+  {% if mismatch %}<div class="pill" style="border-color: rgba(255,204,102,.35); color: var(--warn);">Righe e spese fanno {{ net|dec(2) }}, ma l'imponibile scritto è {{ doc.declared_net|dec(2) }} {{ doc.currency }}.</div><br/>{% endif %}
+  {% if open %}<div class="pill" style="border-color: rgba(255,204,102,.35); color: var(--warn);">{{ open }} {{ "riga" if open == 1 else "righe" }} senza categoria o destinazione.</div><br/>{% endif %}
+  <div class="help">Netto <b>{{ net|dec(2) }} {{ doc.currency }}</b>{% if doc.currency != "EUR" %} = <b>{{ eur|dec(2) }} EUR</b> al cambio {{ doc.rate_to_eur|dec(8) }}{% endif %}, di cui spedizione e dazi {{ doc.extra_cost|dec(2) }}{% if doc.vat_amount is not none %}; IVA {{ doc.vat_amount|dec(2) }}{% endif %}.
+    Pagata: {{ doc.paid_on or "no" }}. Allo studio: {{ doc.sent_on or "non ancora consegnata" }}.</div>
+  <div class="help">{{ regimes[doc.vat_regime] }}.{% if deadline %} Di norma serve un TD18 entro il <b>{{ deadline }}</b>: conferma con lo studio.{% endif %}</div>
+  {% if doc.file_ref %}<div class="help">File: {{ doc.file_ref }}</div>{% endif %}
+  {% if doc.note %}<div class="help">Note: {{ doc.note }}</div>{% endif %}
+</div>
+<br/>
+<div class="card">
+  <form method="post" action="/purchases/{{ doc.id }}/assign">
+    <div class="row">
+      <div class="field"><label>Categoria per le righe spuntate</label><select name="bulk_category">{{ options(categories, "") }}</select></div>
+      <div class="field"><label>Destinazione per le righe spuntate</label><select name="bulk_destination">{{ options(destinations, "") }}</select></div>
+      <div class="field"><label>&nbsp;</label><button class="btn primary">Salva righe</button></div>
+    </div>
+    <br/>
+    <div style="overflow-x:auto">
+    <table class="table">
+      <tr><th><input type="checkbox" aria-label="Spunta tutte" onclick="document.querySelectorAll('.pick').forEach(c => c.checked = this.checked)"></th><th>Riga</th><th>Quantità</th><th>Costo EUR</th><th>Categoria e destinazione</th><th>P/N</th><th>Separa pezzi</th><th></th></tr>
+      {% for r in rows %}{% set l = r.line %}
+      <tr>
+        <td><input type="checkbox" class="pick" name="pick_{{ l.id }}" aria-label="Spunta riga {{ l.line_no }}" {% if form and ("pick_%d" % l.id) in form %}checked{% endif %}></td>
+        <td>{{ l.line_no }}. {{ l.description }}{% if l.mpn %}<div class="help mono">{{ l.mpn }}</div>{% endif %}{% if l.customer_ref %}<div class="help">Rif. {{ l.customer_ref }}</div>{% endif %}</td>
+        <td>{{ l.qty|dec(4, 0) }}</td><td>{{ r.eur|dec(2) }}</td>
+        <td class="field"><select name="category_{{ l.id }}" aria-label="Categoria">{{ options(categories, val("category_%d" % l.id, l.category_id)) }}</select>
+          <select name="destination_{{ l.id }}" aria-label="Destinazione" style="margin-top:4px">{{ options(destinations, val("destination_%d" % l.id, l.destination_id)) }}</select></td>
+        <td class="field"><input name="pn_{{ l.id }}" list="pns" aria-label="P/N" value="{{ val('pn_%d' % l.id, l.pn) }}" placeholder="facoltativo" style="min-width:170px">
+          {% set use = val("use_%d" % l.id, l.pn_use) %}<select name="use_{{ l.id }}" aria-label="Uso del P/N" style="margin-top:4px"><option value="ARTICOLO">è questo P/N</option><option value="MATERIALE" {% if use|trim == "MATERIALE" %}selected{% endif %}>serve a costruirlo</option></select></td>
+        <td class="field"><input name="split_{{ l.id }}" aria-label="Pezzi da separare" value="{{ val('split_%d' % l.id, '') }}" placeholder="n." style="width:70px"></td>
+        <td><button class="btn" formaction="/purchases/{{ doc.id }}/lines/{{ l.id }}/delete" onclick="return confirm('Eliminare la riga? Le modifiche non salvate si perdono.')" title="Elimina riga">✕</button></td>
+      </tr>
+      {% endfor %}
+    </table>
+    </div>
+    <datalist id="pns">{% for p in pns %}<option value="{{ p.pn }}">{{ p.descrizione or "" }}</option>{% endfor %}</datalist>
+    <div class="help">«Separa pezzi» divide la riga in due, così una parte può andare a un'altra destinazione. I costi includono la quota di spedizione e dazi.</div>
+  </form>
+  <br/>
+  <form method="post" action="/purchases/{{ doc.id }}/lines" class="row">
+    <div class="field" style="flex:1"><label>Aggiungi una riga</label><input name="description" placeholder="descrizione" required></div>
+    <div class="field"><label>Quantità</label><input name="qty" value="1" style="width:90px"></div>
+    <div class="field"><label>Importo {{ doc.currency }} (negativo per uno sconto)</label><input name="amount" required></div>
+    <div class="field"><label>&nbsp;</label><button class="btn">Aggiungi</button></div>
+  </form>
+</div>
+{% endblock %}
