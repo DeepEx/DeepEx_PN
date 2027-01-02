@@ -203,7 +203,12 @@ def _read(content: bytes) -> ParsedInvoice | None:
     start = content[:1024].lstrip(b"\xef\xbb\xbf \r\n\t")
     if start.startswith(b"%PDF"):
         return parse_invoice(pdf_text(content))
-    return parse_fattura(content) if start.startswith(b"<") else None
+    if start.startswith(b"<"):
+        return parse_fattura(content)
+    try:  # testo copiato dalla pagina di una fattura
+        return parse_invoice(content.decode("utf-8")) if len(content) < 200_000 else None
+    except UnicodeDecodeError:
+        return None
 
 
 def _recognise(db: Session, row: PurchaseFile, content: bytes, who: str) -> None:

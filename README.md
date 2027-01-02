@@ -98,6 +98,7 @@ Serve a sapere quanto si spende e per che cosa: non è la contabilità ufficiale
 - **Fatture elettroniche**: gli XML ricevuti si registrano da soli (serve `PN_COMPANY_VAT`). L'IVA
   all'importazione anticipata dal corriere non conta come costo. Fatture emesse, autofatture e
   ricevute dello SdI vengono ignorate.
+- **JLCPCB**: il PDF è un'immagine; si copia il testo della fattura dalla pagina web e si incolla in Spese.
 - **Fornitori**: la fattura si associa al fornitore per partita IVA, poi per nome. Se manca viene
   creato in anagrafica; i campi già compilati non cambiano. La sua scheda mostra le spese.
 - **Cartella**: con `PN_FOLDER` l'app legge una cartella montata in sola lettura, sottocartelle

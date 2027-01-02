@@ -35,6 +35,8 @@
   {% endif %}
   <div class="row" style="justify-content:space-between">
     <form method="post" action="/purchases/files" enctype="multipart/form-data" class="row"><input type="file" name="files" multiple aria-label="File da caricare" required><button class="btn">Carica fatture</button></form>
+    <details style="flex:1"><summary class="help">Incolla il testo di una fattura (JLCPCB)</summary>
+      <form method="post" action="/purchases/paste" class="field"><textarea name="text" rows="6" aria-label="Testo della fattura" required></textarea><button class="btn" style="margin-top:6px">Registra</button></form></details>
     <div class="row help">{% if folder %}<details><summary>Nella cartella, non registrati: {{ folder.unread|length }}</summary>{% for path, why in folder.unread|dictsort %}<div class="mono">{{ path }} ({{ why }})</div>{% endfor %}</details>{% endif %}
       {% if mail.on %}Posta letta {{ "%d min fa"|format(mail.ago) if mail.ago is not none else "mai" }}
       <form method="post" action="/purchases/mail/check" style="margin:0"><button class="btn">Controlla ora</button></form>{% else %}Lettura della posta non configurata{% if folder %}<form method="post" action="/purchases/mail/check" style="margin:0"><button class="btn">Controlla ora</button></form>{% endif %}{% endif %}</div>

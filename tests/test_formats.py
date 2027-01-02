@@ -7,6 +7,8 @@ import pytest
 from test_costs import ctx  # noqa: F401  (per primo: imposta ambiente e percorso di app/)
 
 from invoice_pdf import parse_invoice
+from test_inbox import files
+from test_purchases import shop  # noqa: F401
 
 MOUSER = """1 999-ABC
 codice articolo produttore: ABC 12
@@ -109,6 +111,59 @@ Totale fattura € 1.275,51
 (1) Cessione Intracomunitaria di beni esenti - Articolo 138
 """
 
+JLC = """JiaLiChuang (HongKong) Co., Limited
+Unit 21, 28/F
++86 755 00000000
+JLCPCB.COM
+INVOICE
+
+Invoice No: 1234567A20261230
+Invoice Date: 02/01/2027
+Ship To:
+via Prova 12
+Roma 00100
+VAT No:
+Billing To:
+via Prova, 1
+VAT No:IT01234567890
+1
+\t
+2-layer Bare Rigid Printed circuit board
+\t
+GERBER_RF_Y56
+\t
+Y56
+\t
+5
+\t
+EUR €0.38
+\t
+EUR €1.88
+2
+\t
+Rigid Populated printed circuit board
+\t
+GERBER_LB_Y55
+\t
+SMT026-Y55
+\t
+5
+
+(1 set=1pcs, total 5pcs)
+\t
+EUR €264.23
+\t
+EUR €1,321.17
+Merchandise Total: EUR €1,323.05
+Shipping: EUR €42.76
+Discount: -EUR €3.90
+Subtotal: EUR €1,361.91
+Import Taxes: EUR €150.38
+Duty & Tax Disbursement Fee: EUR €1.98
+Payment fee: EUR €11.57
+Grand Total: EUR €1,525.84
+"""
+
 
 @pytest.mark.parametrize("text,head,lines", [
     (MOUSER, ("Mouser Electronics", "90000001", date(2026, 5, 14), "UE_BENI", "EUR", D("2.00"), D("15.51")),
@@ -123,6 +178,10 @@ Totale fattura € 1.275,51
      [("Camera USB 8 MP bassa luce", 1, D("119.99"), "B0001", "B0001")]),
     (AMAZON, ("Negozio Prova GmbH", "DE9ABC", date(2026, 7, 15), "UE_BENI", "EUR", 5, D("1275.51")),
      [("Notebook grigio 16 GB", 1, D("1287.78"), "B000000001", None), ("Promozioni", 1, D("-17.27"), None, None)]),
+    (JLC, ("JLCPCB", "1234567A20261230", date(2027, 1, 2), "EXTRA_UE_BENI", "EUR", D("52.41"), D("1525.84")),
+     [("2-layer Bare Rigid Printed circuit board GERBER_RF_Y56", 5, D("1.88"), "Y56", None),
+      ("Rigid Populated printed circuit board GERBER_LB_Y55", 5, D("1321.17"), "SMT026-Y55", None),
+      ("Import Taxes: dazi e IVA all'importazione", 1, D("150.38"), None, None)]),
 ])
 def test_formats(text, head, lines):
     i = parse_invoice(text)
@@ -141,6 +200,7 @@ def test_mouser_without_vat_wording_is_left_to_clarify():
     (BOTBLOX, "Totale: $190", "Totale: $191"), (BOTBLOX, "1 CB-2", "CB-2"), (BOTBLOX, "19th Mar", "19th Xyz"),
     (ARDUCAM, "Cost: $6", "Cost: $7"), (AMAZON, "5,00 € 5,00", "5,00 € 6,00"), (AMAZON, "fattura DE9ABC", "fattura DE9ABC\nNumero fattura DE9ABD"),
     (AMAZON, "Cessione", "Vendita"),
+    (JLC, "€1.88", "€1.98"), (JLC, "-EUR €3.90", "EUR €3.90"), (JLC, "Grand Total: EUR €1,5", "Grand Total: EUR €1,4"), (JLC, "2\n\t\nRigid", "Rigid"),
 ])
 def test_doubtful_documents_are_refused(text, old, new):
     assert old in text
@@ -150,3 +210,16 @@ def test_doubtful_documents_are_refused(text, old, new):
 
 def test_other_documents_are_unknown():
     assert parse_invoice("Mouser Arducam Amazon estratto conto") is None
+
+
+def test_pasted_invoice(shop):
+    c, e = shop
+    old = JLC.replace("Import Taxes: EUR €150.38\nDuty & Tax Disbursement Fee: EUR €1.98\n", "").replace("1,525.84", "1,373.48")
+    r = c.post("/purchases/paste", data={"text": JLC.replace("\n", "\r\n")}, follow_redirects=False)
+    page = c.get(r.headers["location"]).text
+    assert "SMT026-Y55" in page or "GERBER_LB_Y55" in page
+    assert "la riga va corretta" in page
+    for text, message in (("ciao", "Non riconosco"), (old, "Collegato"), (JLC.replace("€1.88", "€9.88"), "somma delle righe")):
+        answer = c.post("/purchases/paste", data={"text": text}).text
+        assert message in answer or message == "Collegato"
+    assert [f[1] for f in files(e)] == ["DA_CONTROLLARE", "REGISTRATO", "DA_REGISTRARE"]

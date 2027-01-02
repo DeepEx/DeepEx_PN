@@ -143,12 +143,54 @@ def amazon(text: str) -> ParsedInvoice:
                  note="Comprata su Amazon.")
 
 
+def jlcpcb(text: str) -> ParsedInvoice:
+    """Testo del PDF o copiato dalla pagina web: cambiano gli a capo, quindi si legge come una riga sola."""
+    name = "JLCPCB"
+    flat = " ".join(text.split())
+    number = _find(name, "numero", r"Invoice No\.?:? *(\w+)", flat)
+    when = _find(name, "data", r"Invoice Date: *(\d{2})/(\d{2})/(\d{4})", flat)
+    money = rf"(EUR|USD) ?[€$]? ?({POINT})"
+    sums = {k: (m[1], m[2], _point(m[3])) for k in ("Merchandise Total", "Shipping", "Discount", "Subtotal", "Import Taxes", "Duty & Tax Disbursement Fee",
+                                                    "Payment fee", "Grand Total") if (m := re.search(rf"\b{k}: *(-?) *{money}", flat))}
+    if not {"Merchandise Total", "Subtotal", "Grand Total"} <= set(sums) or len({v[1] for v in sums.values()}) != 1:
+        raise ValueError(f"{name}: totali non trovati.")
+    value = {k: -v[2] if v[0] else v[2] for k, v in sums.items()}
+    fees = [value.get(k, Decimal(0)) for k in ("Shipping", "Discount", "Duty & Tax Disbursement Fee", "Payment fee")]
+    taxes, goods, total = value.get("Import Taxes", Decimal(0)), value["Merchandise Total"], value["Grand Total"]
+    if goods + fees[0] + fees[1] != value["Subtotal"]:
+        raise ValueError(f"{name}: il totale parziale non torna.")
+    body = flat[:flat.index("Merchandise Total")]
+    rows = list(re.finditer(rf"(?<!\S)(\d+) (\S(?:(?!EUR |USD ).)*?) (\S+) (\d+)(?: ?\([^)]*\))? {money} {money}(?!\S)", _after_address(body)))
+    lines = []
+    for n, m in enumerate(rows, start=1):
+        if int(m[1]) != n:
+            raise ValueError(f"{name}: manca la riga {n}.")
+        lines.append(_line(name, m[4], _point(m[8]), m[2], m[3]))
+    note = None
+    if lines and sum(l.amount for l in lines) != goods:
+        raise ValueError(f"{name}: la somma delle righe non coincide con il totale.")
+    if taxes:
+        lines.append(_line(name, "1", taxes, "Import Taxes: dazi e IVA all'importazione"))
+        note = (f"Tasse d'importazione {taxes} {sums['Grand Total'][1]} pagate a JLCPCB, contate come costo: "
+                "se la bolletta doganale è intestata all'azienda, la parte di IVA si detrae e la riga va corretta.")
+    return _done(name, number[1], _day(name, when[3], when[2], when[1]), "EXTRA_UE_BENI", lines, goods + taxes, sum(fees), total,
+                 sums["Grand Total"][1], note)
+
+
+def _after_address(body: str) -> str:
+    """Le righe vengono dopo gli indirizzi, che finiscono con la partita IVA, e dopo l'eventuale intestazione."""
+    if (last := body.rfind("VAT No:")) >= 0:
+        body = re.sub(r"^VAT No: ?(?:[A-Z]{2}\w+)?", "", body[last:])
+    return re.split(r"Ext\. ?Price", body)[-1]
+
+
 READERS = (  # testo che deve comparire, lettore
     (("codice articolo produttore", "Invoice No."), mouser),
     (("APSOparts", "no. fattura"), apsoparts),
     (("Autodesk Ireland", "Invoice no."), autodesk),
     (("BotBlox", "Fattura per l'ordine #"), botblox),
     (("Arducam", "From Order #"), arducam),
+    (("JiaLiChuang", "Merchandise Total", "Grand Total"), jlcpcb),
     (("Venduto da", "Numero fattura", "ASIN:"), amazon),
 )
 

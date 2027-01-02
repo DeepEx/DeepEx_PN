@@ -369,6 +369,24 @@ def purchase_create(request: Request, user: str = Depends(page_user), form=Depen
     return RedirectResponse(f"/purchases/{doc.id}", status_code=303)
 
 
+@router.post("/purchases/paste")
+def invoice_paste(user: str = Depends(page_user), form=Depends(form_data), db: Session = Depends(get_db)):
+    """Registra una fattura dal testo copiato dalla pagina del fornitore (es. JLCPCB)."""
+    text = str(form.get("text") or "").strip()
+    if not text:
+        return RedirectResponse("/purchases?err=" + quote("Incolla il testo della fattura."), status_code=303)
+    try:
+        row = store_file(db, filename="fattura incollata.txt", content=text.encode(), source="MANUALE", received=date.today(), who=user, only_known=True)
+    except ValueError as e:
+        db.rollback()
+        return RedirectResponse("/purchases?err=" + quote(str(e)), status_code=303)
+    if row is None:
+        return RedirectResponse("/purchases?err=" + quote("Non riconosco questa fattura: copia tutto il testo, dal numero al totale."), status_code=303)
+    if row.document_id is None:
+        return RedirectResponse("/purchases?err=" + quote(row.message or "Fattura non registrata."), status_code=303)
+    return RedirectResponse(f"/purchases/{row.document_id}", status_code=303)
+
+
 @router.post("/purchases/files")
 def files_upload(user: str = Depends(page_user), form=Depends(form_data), db: Session = Depends(get_db)):
     """Carica uno o piu file. Con «document» li allega a quel documento, altrimenti prova a riconoscerli."""
