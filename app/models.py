@@ -134,3 +134,9 @@ class BOMItem(Base):
     # opzionale: relazioni (comode nei template)
     parent: Mapped["PartNumber"] = relationship("PartNumber", foreign_keys=[parent_pn])
     child: Mapped["PartNumber"] = relationship("PartNumber", foreign_keys=[child_pn])
+
+class PNWriteRequest(Base):
+    __tablename__ = "pn_write_requests"
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    pn: Mapped[str] = mapped_column(String(80), ForeignKey("part_numbers.pn"), nullable=False)

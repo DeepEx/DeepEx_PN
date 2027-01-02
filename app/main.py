@@ -14,7 +14,7 @@ from sqlalchemy.orm import joinedload
 from db import Base, engine, get_db, ensure_schema
 from models import Abbreviation, Supplier, PartNumber, User, PNHistory
 from auth import verify_password, require_user, SESSION_KEY, ensure_admin_user, get_user
-from pn import create_pn, create_pn_revision
+from pn import create_pn, create_pn_revision, lock_pn_writes
 
 from models import Abbreviation, PartNumber
 
@@ -32,11 +32,16 @@ from sqlalchemy import func
 from models import Abbreviation, PartNumber
 from fastapi.responses import JSONResponse
 
+from api_v1 import router as api_v1_router
 
 
 app = FastAPI(title="DeepEx – Gestione Part Number")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 app.add_middleware(SessionMiddleware, secret_key=os.environ["SECRET_KEY"])
+
+# API di servizio read-only per DeepEx-Orchestrator (autenticazione Bearer,
+# separata dalla sessione browser).
+app.include_router(api_v1_router)
 
 templates = Jinja2Templates(directory="templates")
 templates.env.filters["dec"] = fmt_decimal
@@ -216,6 +221,7 @@ def pn_detail(pn: str, request: Request, db: Session = Depends(get_db)):
 def import_abbreviations(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
+    user: str = Depends(require_user),
 ):
     text = file.file.read().decode("utf-8-sig")  # gestisce anche BOM Excel
     reader = csv.DictReader(text.splitlines())
@@ -311,7 +317,9 @@ def _parse_price_eur(s: str | None):
 def import_existing_pn(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
+    user: str = Depends(require_user),
 ):
+    lock_pn_writes(db)
     raw = file.file.read()
     text = raw.decode("utf-8-sig", errors="replace")
     reader = csv.DictReader(io.StringIO(text), delimiter=";")

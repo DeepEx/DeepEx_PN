@@ -1,0 +1,26 @@
+services:
+  pn-api-test-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: pn_api_test
+      POSTGRES_USER: synthetic
+      POSTGRES_PASSWORD: synthetic-test-only
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U synthetic -d pn_api_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  tests:
+    image: python:3.13-slim
+    depends_on:
+      pn-api-test-db:
+        condition: service_healthy
+    working_dir: /work
+    volumes:
+      - .:/work:ro
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PN_TEST_POSTGRES: "1"
+    command: ["sh","-c","pip install -r app/requirements.txt pytest httpx && pytest -p no:cacheprovider -q tests/test_api_write.py"]
