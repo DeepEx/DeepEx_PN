@@ -7,35 +7,62 @@ from __future__ import annotations
 import hashlib
 import re
 from datetime import date
+from decimal import Decimal
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+import ecb
 from invoice_pdf import ParsedInvoice, parse_invoice, pdf_text
-from models import PurchaseDocument, PurchaseFile, PurchaseLine, Supplier
+from models import ExchangeRate, PurchaseDocument, PurchaseFile, PurchaseLine, Supplier
 
 MAX_FILE = 15 * 1024 * 1024
 WAITING = ("DA_CONTROLLARE", "DA_REGISTRARE")
+NO_RATE = "Non trovo il cambio"
+UNKNOWN = "Fornitore non ancora riconosciuto"
 
 
 def _key(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", name.lower())
 
 
+def same_supplier(a: str, b: str) -> bool:
+    """«Blue Robotics» e «Blue Robotics Inc.» sono lo stesso fornitore."""
+    short, long = sorted((_key(a), _key(b)), key=len)
+    return len(short) >= 5 and long.startswith(short)
+
+
+def find_rate(db: Session, currency: str, day: date) -> tuple[Decimal, str] | None:
+    """Cambio della BCE alla data del documento; se non si trova, quello della pagina Cambi."""
+    if found := ecb.rate_to_eur(currency, day):
+        return found[0], f"Cambio BCE del {found[1]}: 1 {currency} = {found[0]} EUR."
+    if saved := db.get(ExchangeRate, currency):
+        return saved.rate_to_eur, f"Cambio della pagina Cambi, del {saved.ref_date}: 1 {currency} = {saved.rate_to_eur.normalize():f} EUR."
+    return None
+
+
 def _counterparty(db: Session, name: str) -> tuple[str, int | None]:
     """Il nome gia usato per quel fornitore (es. «Digi-Key Electronics»), altrimenti quello riconosciuto."""
     for s in db.query(Supplier).order_by(Supplier.id):
-        if _key(s.name).startswith(_key(name)):
+        if same_supplier(s.name, name):
             return s.name, s.id
     for (used,) in db.query(PurchaseDocument.counterparty).distinct().order_by(PurchaseDocument.counterparty):
-        if _key(used).startswith(_key(name)):
+        if same_supplier(used, name):
             return used, None
     return name, None
 
 
 def _existing(db: Session, inv: ParsedInvoice) -> PurchaseDocument | None:
     same = db.query(PurchaseDocument).filter(func.lower(PurchaseDocument.number) == inv.number.lower()).all()
-    return next((d for d in same if _key(d.counterparty).startswith(_key(inv.supplier)) and d.doc_date.year == inv.doc_date.year), None)
+    return next((d for d in same if same_supplier(d.counterparty, inv.supplier) and d.doc_date.year == inv.doc_date.year), None)
+
+
+def _lookalike(db: Session, inv: ParsedInvoice) -> PurchaseDocument | None:
+    """Stesso fornitore, data e importo ma altro numero: quasi sempre la stessa spesa scritta a mano."""
+    same = db.query(PurchaseDocument).filter_by(doc_date=inv.doc_date, kind="FATTURA", currency=inv.currency).order_by(PurchaseDocument.id)
+    return next((d for d in same if same_supplier(d.counterparty, inv.supplier)
+                 and sum(l.amount for l in d.lines) + d.extra_cost == inv.total
+                 and not db.query(PurchaseFile.id).filter_by(document_id=d.id).first()), None)
 
 
 def suggest_tags(db: Session, doc: PurchaseDocument) -> None:
@@ -58,10 +85,16 @@ def suggest_tags(db: Session, doc: PurchaseDocument) -> None:
 
 
 def _register(db: Session, inv: ParsedInvoice, received: date, who: str) -> PurchaseDocument:
+    rate, note = Decimal(1), None
+    if inv.currency != "EUR":
+        found = find_rate(db, inv.currency, inv.doc_date)
+        if found is None:
+            raise ValueError(f"{NO_RATE} {inv.currency}: riprovo al prossimo controllo della posta.")
+        rate, note = found
     name, supplier_id = _counterparty(db, inv.supplier)
     doc = PurchaseDocument(
         kind="FATTURA", counterparty=name, supplier_id=supplier_id, number=inv.number, doc_date=inv.doc_date,
-        received_date=max(received, inv.doc_date), vat_regime=inv.vat_regime, currency="EUR", rate_to_eur=1,
+        received_date=max(received, inv.doc_date), vat_regime=inv.vat_regime, currency=inv.currency, rate_to_eur=rate, note=note,
         extra_cost=inv.extra_cost, declared_net=inv.total, created_by=who)
     doc.lines = [PurchaseLine(line_no=n, **vars(l)) for n, l in enumerate(inv.lines, start=1)]
     db.add(doc)
@@ -91,18 +124,38 @@ def store_file(db: Session, *, filename: str, content: bytes | None, source: str
     row.status, row.message = "DA_REGISTRARE", problem
     if document is not None:
         row.document_id, row.status = document.id, "REGISTRATO"
-    elif content is not None and content[:1024].lstrip().startswith(b"%PDF"):
-        try:
-            inv = parse_invoice(pdf_text(content))
-            if inv is None:
-                row.message = "Fornitore non ancora riconosciuto: da registrare a mano."
-            elif found := _existing(db, inv):
-                row.document_id, row.status, row.message = found.id, "REGISTRATO", "Collegato alla fattura già registrata."
-            else:
-                with db.begin_nested():
-                    doc = _register(db, inv, received, who)
-                row.document_id, row.status, row.message = doc.id, "DA_CONTROLLARE", None
-        except ValueError as e:
-            row.message = f"{e} Da registrare a mano."
+    elif content is not None:
+        _recognise(db, row, content, who)
     db.commit()
     return row
+
+
+def _recognise(db: Session, row: PurchaseFile, content: bytes, who: str) -> None:
+    if not content[:1024].lstrip().startswith(b"%PDF"):
+        return
+    try:
+        inv = parse_invoice(pdf_text(content))
+        if inv is None:
+            row.message = f"{UNKNOWN}: da registrare a mano."
+        elif found := _existing(db, inv):
+            row.document_id, row.status, row.message = found.id, "REGISTRATO", "Collegato alla fattura già registrata."
+        elif found := _lookalike(db, inv):
+            row.document_id, row.status = found.id, "DA_CONTROLLARE"
+            row.message = f"Stessa data e stesso importo del file, che però ha il numero {inv.number}: correggilo da Modifica dati."
+        else:
+            with db.begin_nested():
+                doc = _register(db, inv, row.received_date, who)
+            row.document_id, row.status, row.message = doc.id, "DA_CONTROLLARE", None
+    except ValueError as e:
+        row.message = str(e)
+
+
+def retry_waiting(db: Session, *reasons: str) -> int:
+    """Rilegge i file in attesa per questi motivi: dopo un aggiornamento un fornitore puo essere riconosciuto."""
+    waiting = db.query(PurchaseFile).filter(
+        PurchaseFile.status == "DA_REGISTRARE", PurchaseFile.content.isnot(None),
+        or_(*(PurchaseFile.message.startswith(r) for r in reasons))).order_by(PurchaseFile.id).all()
+    for row in waiting:
+        _recognise(db, row, row.content, "posta")
+        db.commit()
+    return sum(r.status != "DA_REGISTRARE" for r in waiting)

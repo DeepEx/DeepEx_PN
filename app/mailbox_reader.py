@@ -18,11 +18,12 @@ from datetime import date, datetime, timezone
 from sqlalchemy.orm import Session
 
 from models import MailState
-from purchase_inbox import store_file
+from purchase_inbox import NO_RATE, UNKNOWN, retry_waiting, store_file
 
 log = logging.getLogger("uvicorn.error")
 MAX_MAIL = 40 * 1024 * 1024
-MIN_IMAGE = 50 * 1024  # sotto questa misura e quasi sempre il logo di una firma
+MIN_IMAGE = 50 * 1024          # sotto questa misura e quasi sempre il logo di una firma
+MIN_INLINE_IMAGE = 500 * 1024  # dentro il testo della mail: si tiene solo se sembra una foto
 wake = threading.Event()
 
 
@@ -40,7 +41,9 @@ def connect(cfg: dict):
 
 
 def attachments(msg) -> list[tuple[str, bytes]]:
-    found = []
+    """Documenti della mail. Le immagini contano solo se non c'e altro: una foto di uno scontrino,
+    non il logo della firma accanto alla fattura."""
+    documents, images = [], []
     for part in msg.walk():
         if part.is_multipart():
             continue
@@ -50,9 +53,12 @@ def attachments(msg) -> list[tuple[str, bytes]]:
         if not (kind == "application/pdf" or ext in ("pdf", "xml", "p7m") or is_image):
             continue
         data = part.get_payload(decode=True) or b""
-        if data and not (is_image and len(data) < MIN_IMAGE):
-            found.append((name or ("fattura.pdf" if kind == "application/pdf" else "allegato"), data))
-    return found
+        if is_image:
+            if len(data) >= (MIN_INLINE_IMAGE if part["content-id"] else MIN_IMAGE):
+                images.append((name or "immagine", data))
+        elif data:
+            documents.append((name or "fattura.pdf", data))
+    return documents or images
 
 
 def _mail_date(msg) -> date:
@@ -135,10 +141,13 @@ def check_mail(db: Session, cfg: dict, open_box=connect) -> int:
 
 
 def _loop(make_session, cfg: dict, seconds: int) -> None:
+    reasons = (UNKNOWN, NO_RATE)  # al primo giro si rilegge anche cio che la versione precedente non riconosceva
     while True:
         wake.clear()
         try:
             with make_session() as db:
+                retry_waiting(db, *reasons)
+                reasons = (NO_RATE,)
                 check_mail(db, cfg)
         except Exception:
             log.exception("Posta: controllo fallito, riprovo al prossimo giro")

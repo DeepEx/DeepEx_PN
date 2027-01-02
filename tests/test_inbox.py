@@ -141,6 +141,29 @@ def test_known_invoice_gets_the_file_attached(shop, fake_pdf):
     assert files(e) == [("inv.pdf", "REGISTRATO", doc_id)]
 
 
+def test_same_date_and_total_with_another_number_is_not_duplicated(shop, fake_pdf):
+    c, e = shop
+    doc_id = create(c, counterparty="DigiKey", number="ORDINE-1", line_description="x", declared_net="5021,02")
+    second = TEXT.replace("900000001", "900000002")
+    check(e, {1: mail(("inv.pdf", pdf())), 2: mail(("inv2.pdf", pdf(second)))})
+    assert files(e)[0] == ("inv.pdf", "DA_CONTROLLARE", doc_id)
+    assert files(e)[1][2] not in (None, doc_id)  # il posto del PDF e preso: questa e un'altra fattura
+    assert "900000001: correggilo" in c.get(f"/purchases/{doc_id}").text and "Possibile doppione" in c.get("/purchases").text
+
+
+def test_signature_images_are_ignored():
+    def parts(*items):
+        m = EmailMessage()
+        m.set_content("testo")
+        for name, size, cid in items:
+            kind = ("application", "pdf") if name.endswith("pdf") else ("image", "png")
+            m.add_attachment(b"x" * size, maintype=kind[0], subtype=kind[1], filename=name, **({"cid": "<a@b>"} if cid else {}))
+        return [n for n, _ in mailbox_reader.attachments(m)]
+    assert parts(("logo.png", 90_000, False), ("f.pdf", 10, False)) == ["f.pdf"]
+    assert parts(("firma.png", 90_000, True), ("icona.png", 900, False)) == []
+    assert parts(("scontrino.png", 90_000, False), ("foto.png", 900_000, True)) == ["scontrino.png", "foto.png"]
+
+
 def test_tags_follow_previous_purchases(shop, fake_pdf):
     c, e = shop
     check(e, {1: mail(("a.pdf", pdf()))})
