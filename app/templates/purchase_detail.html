@@ -4,7 +4,7 @@
 {% block content %}
 <div class="card">
   <div class="row" style="justify-content:space-between">
-    <div><div class="h1">{{ doc.counterparty }}</div><div class="h2">{{ kinds[doc.kind] }} {{ doc.number or "" }} del {{ doc.doc_date }}</div></div>
+    <div><div class="h1">{% if doc.supplier_id %}<a href="/suppliers/{{ doc.supplier_id }}">{{ doc.counterparty }}</a>{% else %}{{ doc.counterparty }}{% endif %}</div><div class="h2">{{ kinds[doc.kind] }} {{ doc.number or "" }} del {{ doc.doc_date }}</div></div>
     <div class="row">
       <a class="btn" href="/purchases">← Elenco</a>
       <a class="btn" href="/purchases/{{ doc.id }}/edit">Modifica dati</a>

@@ -94,4 +94,19 @@
     </div>
   </form>
 </div>
+{% if spending.rows %}
+<br/>
+<div class="card">
+  <div class="h2">Spese registrate</div>
+  <div class="row">{% for year, eur in spending.years.items() %}<div class="pill">{{ year }}: <b>{{ eur|dec(2) }} EUR</b></div>{% endfor %}</div>
+  <br/>
+  <table class="table">
+    <tr><th>Data</th><th>Documento</th><th>Netto EUR</th></tr>
+    {% for r in spending.rows %}
+    <tr><td>{{ r.doc.doc_date }}</td><td><a href="/purchases/{{ r.doc.id }}">{{ r.doc.number or "senza numero" }}</a></td><td>{{ r.eur|dec(2) }}</td></tr>
+    {% endfor %}
+  </table>
+  <div class="help">Importi senza IVA, spedizione e dazi inclusi.</div>
+</div>
+{% endif %}
 {% endblock %}

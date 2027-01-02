@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 import folder_reader
 from models import MailState
-from purchase_inbox import NO_RATE, retry_waiting, store_file
+from purchase_inbox import NO_RATE, link_suppliers, retry_waiting, store_file
 
 log = logging.getLogger("uvicorn.error")
 MAX_MAIL = 40 * 1024 * 1024
@@ -150,6 +150,7 @@ def _loop(make_session, cfg: dict | None, seconds: int) -> None:
             with make_session() as db:
                 now, reasons = reasons, (NO_RATE,)  # un file che fa fallire la rilettura non blocca i giri seguenti
                 retry_waiting(db, *now)
+                link_suppliers(db)
                 if cfg is not None:
                     check_mail(db, cfg)
                 if (root := folder_reader.folder()) is not None:

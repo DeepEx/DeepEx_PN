@@ -108,6 +108,17 @@ def td18_deadline(doc: PurchaseDocument) -> date | None:
     return date(d.year + d.month // 12, d.month % 12 + 1, 15)
 
 
+def supplier_spending(db: Session, supplier_id: int) -> dict:
+    """Le spese di un fornitore, con il totale per anno."""
+    docs = db.query(PurchaseDocument).filter_by(supplier_id=supplier_id).order_by(PurchaseDocument.doc_date.desc(), PurchaseDocument.id.desc()).all()
+    rows, years = [], {}
+    for d in docs:
+        eur = doc_eur(d)
+        rows.append({"doc": d, "eur": eur})
+        years[d.doc_date.year] = years.get(d.doc_date.year, Decimal(0)) + eur
+    return {"rows": rows, "years": years}
+
+
 def pn_purchases(db: Session, pn: str) -> list[dict]:
     rows = (db.query(PurchaseLine).join(PurchaseLine.document)
             .options(joinedload(PurchaseLine.document).selectinload(PurchaseDocument.lines))

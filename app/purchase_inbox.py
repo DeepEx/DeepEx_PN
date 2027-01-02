@@ -42,27 +42,71 @@ def find_rate(db: Session, currency: str, day: date) -> tuple[Decimal, str] | No
     return None
 
 
-def _counterparty(db: Session, name: str, vat: str | None) -> tuple[str, int | None]:
-    """Il nome gia usato per quel fornitore (es. «Digi-Key Electronics»), altrimenti quello riconosciuto."""
+def _vat(value: str | None) -> str:
+    return re.sub(r"[^A-Z0-9]", "", (value or "").upper()).removeprefix("IT")
+
+
+def find_supplier(db: Session, name: str, vat: str | None = None) -> Supplier | None:
+    """Prima la partita IVA, poi il nome; un nome simile con un'altra partita IVA e un altro fornitore."""
     suppliers = db.query(Supplier).order_by(Supplier.id).all()
-    by_vat = [s for s in suppliers if vat and re.sub(r"\D", "", s.piva or "") == vat]
-    for s in by_vat or [s for s in suppliers if same_supplier(s.name, name)]:
-        return s.name, s.id
+    if vat and (found := next((s for s in suppliers if _vat(s.piva) == _vat(vat)), None)):
+        return found
+    alike = [s for s in suppliers if same_supplier(s.name, name) and not (vat and _vat(s.piva))]
+    return next((s for s in alike if _key(s.name) == _key(name)), alike[0] if alike else None)
+
+
+def _counterparty(db: Session, inv: ParsedInvoice) -> str:
+    """Il nome gia usato per quel fornitore (es. «Digi-Key Electronics»), altrimenti quello riconosciuto."""
+    if found := find_supplier(db, inv.supplier, inv.supplier_vat):
+        return found.name
     for (used,) in db.query(PurchaseDocument.counterparty).distinct().order_by(PurchaseDocument.counterparty):
-        if same_supplier(used, name):
-            return used, None
-    return name, None
+        if same_supplier(used, inv.supplier):
+            return used
+    return inv.supplier
+
+
+def _supplier(db: Session, inv: ParsedInvoice, name: str) -> Supplier:
+    """Il fornitore in anagrafica, creato se manca. I campi gia compilati non si toccano."""
+    row = find_supplier(db, inv.supplier, inv.supplier_vat)
+    if row is None:
+        row = Supplier(name=name, note="Creato da una fattura.")
+        db.add(row)
+    for key, value in {"piva": inv.supplier_vat, **(inv.supplier_data or {})}.items():
+        if value and not getattr(row, key):
+            setattr(row, key, value)
+    db.flush()
+    return row
+
+
+def link_suppliers(db: Session) -> int:
+    """Associa le spese senza fornitore: dal file della fattura, oppure dal nome se e gia in anagrafica."""
+    done = 0
+    for doc in db.query(PurchaseDocument).filter(PurchaseDocument.supplier_id.is_(None)).order_by(PurchaseDocument.id).all():
+        file = db.query(PurchaseFile).filter(PurchaseFile.document_id == doc.id, PurchaseFile.content.isnot(None)).order_by(PurchaseFile.id).first()
+        try:
+            inv = _read(file.content) if file else None
+        except (ValueError, NotAnExpense):
+            inv = None
+        if inv and (inv.number.lower() != (doc.number or "").lower() or not (
+                same_supplier(inv.supplier, doc.counterparty) or _key(inv.supplier) == _key(doc.counterparty))):
+            inv = None  # corretto a mano: vale quello che ha scritto l'utente
+        row = _supplier(db, inv, doc.counterparty) if inv else find_supplier(db, doc.counterparty)
+        if row is not None:
+            doc.supplier_id, doc.counterparty = row.id, row.name
+            done += 1
+        db.commit()
+    return done
 
 
 def _existing(db: Session, inv: ParsedInvoice) -> PurchaseDocument | None:
-    name = _counterparty(db, inv.supplier, inv.supplier_vat)[0]
+    name = _counterparty(db, inv)
     same = db.query(PurchaseDocument).filter(PurchaseDocument.kind == inv.kind, func.lower(PurchaseDocument.number) == inv.number.lower()).all()
     return next((d for d in same if same_supplier(d.counterparty, name) and d.doc_date.year == inv.doc_date.year), None)
 
 
 def _lookalike(db: Session, inv: ParsedInvoice) -> PurchaseDocument | None:
     """Stesso fornitore, data e importo ma altro numero: quasi sempre la stessa spesa scritta a mano."""
-    name = _counterparty(db, inv.supplier, inv.supplier_vat)[0]
+    name = _counterparty(db, inv)
     same = db.query(PurchaseDocument).filter_by(doc_date=inv.doc_date, kind=inv.kind, currency=inv.currency).order_by(PurchaseDocument.id)
     return next((d for d in same if same_supplier(d.counterparty, name)
                  and sum(l.amount for l in d.lines) + d.extra_cost == inv.total
@@ -95,9 +139,9 @@ def _register(db: Session, inv: ParsedInvoice, received: date, who: str) -> Purc
         if found is None:
             raise ValueError(f"{NO_RATE} {inv.currency}: riprovo al prossimo controllo della posta.")
         rate, note = found
-    name, supplier_id = _counterparty(db, inv.supplier, inv.supplier_vat)
+    supplier = _supplier(db, inv, _counterparty(db, inv))
     doc = PurchaseDocument(
-        kind=inv.kind, counterparty=name, supplier_id=supplier_id, number=inv.number, doc_date=inv.doc_date,
+        kind=inv.kind, counterparty=supplier.name, supplier_id=supplier.id, number=inv.number, doc_date=inv.doc_date,
         received_date=max(received, inv.doc_date), vat_regime=inv.vat_regime, currency=inv.currency, rate_to_eur=rate,
         note=" ".join(t for t in (inv.note, note) if t) or None, vat_amount=inv.vat_amount,
         extra_cost=inv.extra_cost, declared_net=inv.total, created_by=who)
