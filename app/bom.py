@@ -26,6 +26,14 @@ def document_types(db: Session) -> Set[str]:
     """Abbreviazioni dei TIPO che identificano documenti e non articoli fisici."""
     return {a for (a,) in db.query(Abbreviation.abbr).filter(Abbreviation.kind == "TIPO", Abbreviation.is_document.is_(True))}
 
+def parts_without_cost(db: Session) -> list[PartNumber]:
+    """Articoli fisici, non obsoleti, senza costo e senza distinta: rendono incompleti gli assiemi."""
+    return (db.query(PartNumber)
+            .filter(PartNumber.tipo_abbr.notin_(document_types(db)), PartNumber.costo_standard.is_(None), PartNumber.stato != "OBSOLETO",
+                    PartNumber.pn.notin_(db.query(BOMItem.parent_pn)))
+            .order_by(PartNumber.pn).all())
+
+
 def part_currency(obj: PartNumber) -> str:
     return (obj.valuta or "").strip().upper() or "EUR"
 

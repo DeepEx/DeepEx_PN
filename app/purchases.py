@@ -115,6 +115,16 @@ def _ready(doc: PurchaseDocument, file: PurchaseFile) -> bool:
             and (doc.declared_net is None or lines_total(doc) + doc.extra_cost == doc.declared_net))
 
 
+def spending_by_supplier(db: Session) -> dict[int, dict]:
+    """Numero di spese e totale in EUR di ogni fornitore."""
+    found: dict[int, dict] = {}
+    for d in _documents(db, None).filter(PurchaseDocument.supplier_id.isnot(None)):
+        row = found.setdefault(d.supplier_id, {"count": 0, "eur": Decimal(0)})
+        row["count"] += 1
+        row["eur"] += doc_eur(d)
+    return found
+
+
 def supplier_spending(db: Session, supplier_id: int) -> dict:
     """Le spese di un fornitore, con il totale per anno."""
     docs = db.query(PurchaseDocument).filter_by(supplier_id=supplier_id).order_by(PurchaseDocument.doc_date.desc(), PurchaseDocument.id.desc()).all()
@@ -282,6 +292,8 @@ def _filtered(db: Session, year: int | None, q: str, todo: str) -> list[Purchase
     docs = docs.all()
     if todo == "assign":
         docs = [d for d in docs if any(is_open(l) for l in d.lines)]
+    elif todo == "td18":
+        docs = [d for d in docs if d.sent_on is None and td18_deadline(d)]
     elif todo == "send":
         docs = [d for d in docs if d.sent_on is None]
     return docs

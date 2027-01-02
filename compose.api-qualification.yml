@@ -23,4 +23,4 @@ services:
     environment:
       PYTHONDONTWRITEBYTECODE: "1"
       PN_TEST_POSTGRES: "1"
-    command: ["sh","-c","pip install -r app/requirements.txt pytest httpx && pytest -p no:cacheprovider -q tests/test_api_write.py tests/test_costs.py tests/test_purchases.py tests/test_inbox.py tests/test_suppliers.py tests/test_folder_xml.py tests/test_formats.py"]
+    command: ["sh","-c","pip install -r app/requirements.txt pytest httpx && pytest -p no:cacheprovider -q tests/test_api_write.py tests/test_costs.py tests/test_purchases.py tests/test_inbox.py tests/test_suppliers.py tests/test_folder_xml.py tests/test_formats.py tests/test_dashboard.py"]

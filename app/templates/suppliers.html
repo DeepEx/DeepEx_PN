@@ -1,56 +1,26 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="card">
-  <div class="row" style="justify-content:space-between; align-items:flex-end;">
-    <div>
-      <div class="h1">Fornitori</div>
-      <div class="h2">Anagrafica e riferimenti</div>
-    </div>
-  </div>
-
-  <div class="grid">
-    <div class="card" style="padding:14px">
-      <div class="h2">Aggiungi fornitore</div>
-
-      <form method="post" action="/suppliers">
-        <div class="field">
-          <label>Ragione sociale *</label>
-          <input name="name" required>
-        </div>
-        <div style="height:10px"></div>
-        <div class="field">
-          <label>Email</label>
-          <input name="email">
-        </div>
-        <div style="height:10px"></div>
-        <div class="field">
-          <label>Telefono</label>
-          <input name="phone">
-        </div>
-        <div style="height:10px"></div>
-        <div class="field">
-          <label>Note</label>
-          <input name="note">
-        </div>
-        <div style="height:12px"></div>
-        <button class="btn primary" type="submit">Salva</button>
-      </form>
-    </div>
-
-    <div class="card" style="padding:14px">
-      <div class="h2">Elenco</div>
-      <table class="table">
-        <tr><th>ID</th><th>Nome</th><th>Email</th><th>Telefono</th></tr>
-        {% for s in suppliers %}
-          <tr>
-            <td class="mono">{{ s.id }}</td>
-            <td><a href="/suppliers/{{ s.id }}">{{ s.name }}</a></td>
-            <td>{{ s.email or "" }}</td>
-            <td>{{ s.phone or "" }}</td>
-          </tr>
-        {% endfor %}
-      </table>
-    </div>
-  </div>
+  <div class="h1">Fornitori</div>
+  <details{% if error %} open{% endif %}><summary class="help">Aggiungi un fornitore (dalle fatture si creano da soli)</summary>
+    {% if error %}<div class="error">{{ error }}</div>{% endif %}
+    <form method="post" action="/suppliers" class="row" style="align-items:flex-end; margin:10px 0">
+      <div class="field"><label>Ragione sociale *</label><input name="name" required></div>
+      <div class="field"><label>Email</label><input name="email"></div>
+      <div class="field"><label>Telefono</label><input name="phone"></div>
+      <div class="field" style="flex:1"><label>Note</label><input name="note"></div>
+      <button class="btn primary" type="submit">Salva</button>
+    </form>
+  </details>
+  <br/>
+  <table class="table">
+    <tr><th>Nome</th><th>P.IVA</th><th>Email</th><th>Telefono</th><th class="num">Spese</th><th class="num">Totale EUR</th></tr>
+    {% for s in suppliers %}{% set t = spending.get(s.id) %}
+    <tr>
+      <td><a href="/suppliers/{{ s.id }}"><b>{{ s.name }}</b></a></td><td class="mono">{{ s.piva or "" }}</td><td>{{ s.email or "" }}</td><td>{{ s.phone or "" }}</td>
+      <td class="num">{{ t.count if t else "—" }}</td><td class="num">{{ t.eur|eur if t else "—" }}</td>
+    </tr>
+    {% else %}<tr><td colspan="6" class="help">Nessun fornitore.</td></tr>{% endfor %}
+  </table>
 </div>
 {% endblock %}
