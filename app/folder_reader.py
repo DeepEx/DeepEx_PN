@@ -46,7 +46,7 @@ def _candidates(root: pathlib.Path):
         for name in sorted(names):
             ext = name.lower().rsplit(".", 1)[-1]
             # accanto agli XML i PDF sono la copia leggibile delle stesse fatture
-            if name.startswith(".") or not (ext == "xml" or (ext == "pdf" and not has_xml)):
+            if name.startswith(".") or not (ext in ("xml", "zip", "p7m") or (ext == "pdf" and not has_xml)):
                 continue
             count += 1
             if count > MAX_FILES:
@@ -70,7 +70,9 @@ def check_folder(db: Session, root: pathlib.Path, st: State = state) -> int:
             if st.seen.get(key) == mark or time.time() - info.st_mtime < SETTLE:
                 continue
             st.unread.pop(key, None)
-            if info.st_size > MAX_FILE:
+            if path.suffix.lower() in (".zip", ".p7m"):
+                st.unread[key] = "archivio o file firmato, da aprire a mano"
+            elif info.st_size > MAX_FILE:
                 st.unread[key] = "oltre 15 MB"
             else:
                 try:

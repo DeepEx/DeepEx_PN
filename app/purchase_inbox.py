@@ -9,7 +9,7 @@ import re
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, true
 from sqlalchemy.orm import Session
 
 import ecb
@@ -171,10 +171,10 @@ def _recognise(db: Session, row: PurchaseFile, content: bytes, who: str) -> None
 
 
 def retry_waiting(db: Session, *reasons: str) -> int:
-    """Rilegge i file in attesa per questi motivi: dopo un aggiornamento un fornitore puo essere riconosciuto."""
+    """Rilegge i file in attesa per questi motivi, o tutti se non indicati: dopo un aggiornamento un fornitore puo essere riconosciuto."""
     waiting = db.query(PurchaseFile).filter(
         PurchaseFile.status == "DA_REGISTRARE", PurchaseFile.content.isnot(None),
-        or_(*(PurchaseFile.message.startswith(r) for r in reasons))).order_by(PurchaseFile.id).all()
+        or_(*(PurchaseFile.message.startswith(r) for r in reasons)) if reasons else true()).order_by(PurchaseFile.id).all()
     for row in waiting:
         _recognise(db, row, row.content, "posta")
         db.commit()

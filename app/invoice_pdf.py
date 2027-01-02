@@ -142,7 +142,7 @@ def _digikey(text: str) -> ParsedInvoice:
     dates = re.search(r"(\d{2}-[A-Z][a-z]{2}-\d{4}) (\d{2})-([A-Z][a-z]{2})-(\d{4}) \d{2}-[A-Z][a-z]{2}-\d{4}\b", text)
     if not number or not dates or dates[3] not in MONTHS:
         raise ValueError("DigiKey: numero o data della fattura non trovati.")
-    if "EUR €" not in text or "ART. 138" not in text:
+    if "EUR €" not in text or not re.search(r"ART\. (138|141)\b", text):  # 141: triangolazione UE
         raise ValueError("DigiKey: non è una fattura UE in euro senza IVA.")
 
     starts = list(re.finditer(r"^(\d+) +(\d+) +(\d+) +(\d+) +PART: *(\S+)", text, re.M))

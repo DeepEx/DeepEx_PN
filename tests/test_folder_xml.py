@@ -10,8 +10,10 @@ from sqlalchemy.orm import Session
 from test_costs import ctx, login  # noqa: F401  (per primo: imposta ambiente e percorso di app/)
 
 import folder_reader
+from invoice_pdf import parse_invoice
 from invoice_xml import NotAnExpense, parse_fattura
 from models import PurchaseDocument, PurchaseFile, Supplier
+from purchase_inbox import retry_waiting
 from purchases import doc_eur
 from test_inbox import TEXT, fake_pdf, files, pdf  # noqa: F401
 from test_purchases import create, shop  # noqa: F401
@@ -115,11 +117,12 @@ def test_folder(shop, fake_pdf, tmp_path, monkeypatch):
     put(tmp_path, "estere/dk copia.pdf", pdf(TEXT))
     put(tmp_path, "estere/ignoto.pdf", pdf("estratto conto"))
     put(tmp_path, "estere/in copia.pdf", pdf(TEXT.replace("900000001", "900000002")), age=1)
+    put(tmp_path, "estere/dhl.zip", b"PK")
     put(tmp_path, "@Recycle/x.xml", xml([row("X", "1.00")], [("1.00", "0.22")], number="99"))
     st = folder_reader.State()
     assert scan(e, tmp_path, st) == 2
     assert [f[:2] for f in files(e)] == [("a.xml", "DA_CONTROLLARE"), ("dk copia.pdf", "DA_CONTROLLARE")]
-    assert st.unread == {"estere/ignoto.pdf": "non riconosciuto"} and st.error is None
+    assert set(st.unread) == {"estere/ignoto.pdf", "estere/dhl.zip"} and st.error is None
     with Session(e) as db:
         docs = db.query(PurchaseDocument).order_by(PurchaseDocument.id).all()
         assert [(d.counterparty, d.received_date) for d in docs] == [("Officina", date(2026, 3, 20)), ("DigiKey", date(2026, 12, 30))]
@@ -128,7 +131,7 @@ def test_folder(shop, fake_pdf, tmp_path, monkeypatch):
     monkeypatch.setenv("PN_FOLDER", str(tmp_path))
     monkeypatch.setattr(folder_reader, "state", st)
     page = c.get("/purchases").text
-    assert "non registrati: 1" in page and "ignoto.pdf" in page
+    assert "non registrati: 2" in page and "ignoto.pdf" in page
     os.utime(tmp_path / "estere/in copia.pdf", (time.time() - 3600,) * 2)
     assert scan(e, tmp_path, st) == 1  # finita la copia, entra
     assert scan(e, tmp_path / "manca", st) == 0 and "non leggibile" in c.get("/purchases").text
@@ -156,3 +159,17 @@ def test_xml_matches_an_expense_written_by_hand(shop):
     doc_id = create(c, counterparty="Fabbro", number="ft 1/26", line_description="x", declared_net="100", doc_date="2026-03-20", received_date="")
     c.post("/purchases/files", files=[("files", ("a.xml", SIMPLE)), ("files", ("v.xml", xml([], [], seller=OWN, buyer=SELLER)))])
     assert files(e) == [("a.xml", "REGISTRATO", doc_id), ("v.xml", "SCARTATO", None)]
+
+
+def test_waiting_files_are_read_again_after_a_fix(shop, monkeypatch):
+    c, e = shop
+    monkeypatch.setenv("PN_COMPANY_VAT", "99999999999")
+    c.post("/purchases/files", files=[("files", ("a.xml", SIMPLE))])
+    assert files(e)[0][1] == "DA_REGISTRARE"
+    monkeypatch.setenv("PN_COMPANY_VAT", OWN)
+    with Session(e) as db:
+        assert retry_waiting(db) == 1
+
+
+def test_digikey_triangular_sale():
+    assert parse_invoice(TEXT.replace("ART. 138 E ALL'ART. 194", "ART. 141 E ALL'ART. 197")).vat_regime == "UE_BENI"
