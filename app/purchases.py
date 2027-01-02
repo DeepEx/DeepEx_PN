@@ -25,6 +25,7 @@ from db import get_db
 from models import MailState, PartNumber, PurchaseDocument, PurchaseFile, PurchaseLine, PurchaseTag, Supplier
 from numbers_it import parse_number, parse_positive
 from purchase_import import ParsedLine, parse_order_table
+from invoice_pdf import parse_invoice
 from purchase_inbox import MAX_FILE, WAITING, find_rate, spread_tags, store_file, suggest_tags
 from web import templates
 
@@ -372,16 +373,14 @@ def purchase_create(request: Request, user: str = Depends(page_user), form=Depen
 @router.post("/purchases/paste")
 def invoice_paste(user: str = Depends(page_user), form=Depends(form_data), db: Session = Depends(get_db)):
     """Registra una fattura dal testo copiato dalla pagina del fornitore (es. JLCPCB)."""
-    text = str(form.get("text") or "").strip()
-    if not text:
-        return RedirectResponse("/purchases?err=" + quote("Incolla il testo della fattura."), status_code=303)
+    text = "\n".join(l.rstrip() for l in str(form.get("text") or "").strip().splitlines())  # il browser manda \r\n
     try:
-        row = store_file(db, filename="fattura incollata.txt", content=text.encode(), source="MANUALE", received=date.today(), who=user, only_known=True)
+        if parse_invoice(text) is None:  # un testo che non si legge non resta tra i file in attesa
+            raise ValueError("Non riconosco questa fattura: copia tutto il testo, dal numero al totale.")
+        row = store_file(db, filename="fattura incollata.txt", content=text.encode(), source="MANUALE", received=date.today(), who=user)
     except ValueError as e:
         db.rollback()
         return RedirectResponse("/purchases?err=" + quote(str(e)), status_code=303)
-    if row is None:
-        return RedirectResponse("/purchases?err=" + quote("Non riconosco questa fattura: copia tutto il testo, dal numero al totale."), status_code=303)
     if row.document_id is None:
         return RedirectResponse("/purchases?err=" + quote(row.message or "Fattura non registrata."), status_code=303)
     return RedirectResponse(f"/purchases/{row.document_id}", status_code=303)
