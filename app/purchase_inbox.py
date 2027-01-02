@@ -1,0 +1,108 @@
+"""File in arrivo: conservazione, riconoscimento e registrazione automatica.
+
+Un documento creato qui resta «da controllare» finche l'utente non lo conferma.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+from datetime import date
+
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from invoice_pdf import ParsedInvoice, parse_invoice, pdf_text
+from models import PurchaseDocument, PurchaseFile, PurchaseLine, Supplier
+
+MAX_FILE = 15 * 1024 * 1024
+WAITING = ("DA_CONTROLLARE", "DA_REGISTRARE")
+
+
+def _key(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def _counterparty(db: Session, name: str) -> tuple[str, int | None]:
+    """Il nome gia usato per quel fornitore (es. «Digi-Key Electronics»), altrimenti quello riconosciuto."""
+    for s in db.query(Supplier).order_by(Supplier.id):
+        if _key(s.name).startswith(_key(name)):
+            return s.name, s.id
+    for (used,) in db.query(PurchaseDocument.counterparty).distinct().order_by(PurchaseDocument.counterparty):
+        if _key(used).startswith(_key(name)):
+            return used, None
+    return name, None
+
+
+def _existing(db: Session, inv: ParsedInvoice) -> PurchaseDocument | None:
+    same = db.query(PurchaseDocument).filter(func.lower(PurchaseDocument.number) == inv.number.lower()).all()
+    return next((d for d in same if _key(d.counterparty).startswith(_key(inv.supplier)) and d.doc_date.year == inv.doc_date.year), None)
+
+
+def suggest_tags(db: Session, doc: PurchaseDocument) -> None:
+    """Categoria e progetto come l'ultima volta per lo stesso articolo; altrimenti quelli del
+    fornitore, ma solo se sono sempre stati gli stessi."""
+    past = (db.query(PurchaseLine).join(PurchaseLine.document)
+            .filter(func.lower(PurchaseDocument.counterparty) == doc.counterparty.lower(), PurchaseLine.document_id != doc.id,
+                    PurchaseLine.category_id.isnot(None), PurchaseLine.project_id.isnot(None))
+            .order_by(PurchaseDocument.doc_date.desc(), PurchaseLine.id.desc()).all())
+    pairs = {(p.category_id, p.project_id) for p in past}
+    for line in doc.lines:
+        code = line.mpn or line.description
+        seen = next((p for p in past if (p.mpn or p.description) == code), None)
+        if seen:
+            line.category_id, line.project_id = seen.category_id, seen.project_id
+            if seen.pn_use == "ARTICOLO":  # il materiale puo servire ogni volta a una scheda diversa
+                line.pn, line.pn_use = seen.pn, seen.pn_use
+        elif len(pairs) == 1:
+            line.category_id, line.project_id = next(iter(pairs))
+
+
+def _register(db: Session, inv: ParsedInvoice, received: date, who: str) -> PurchaseDocument:
+    name, supplier_id = _counterparty(db, inv.supplier)
+    doc = PurchaseDocument(
+        kind="FATTURA", counterparty=name, supplier_id=supplier_id, number=inv.number, doc_date=inv.doc_date,
+        received_date=max(received, inv.doc_date), vat_regime=inv.vat_regime, currency="EUR", rate_to_eur=1,
+        extra_cost=inv.extra_cost, declared_net=inv.total, created_by=who)
+    doc.lines = [PurchaseLine(line_no=n, **vars(l)) for n, l in enumerate(inv.lines, start=1)]
+    db.add(doc)
+    db.flush()
+    suggest_tags(db, doc)
+    return doc
+
+
+def store_file(db: Session, *, filename: str, content: bytes | None, source: str, received: date, who: str,
+               sender: str | None = None, subject: str | None = None, document: PurchaseDocument | None = None,
+               unique: str = "") -> PurchaseFile:
+    """Conserva il file e, se e una fattura riconosciuta, la registra. Lo stesso file non entra due volte."""
+    if content is not None and len(content) > MAX_FILE:
+        content, unique, problem = None, unique or filename, "File troppo grande: oltre 15 MB."
+    else:
+        problem = None if content is not None else "La mail non ha un allegato: forse la fattura si scarica da un link."
+    sha = hashlib.sha256(content if content is not None else f"{source}|{unique}".encode()).hexdigest()
+    row = db.query(PurchaseFile).filter_by(sha256=sha).first()
+    if row is not None and row.status != "SCARTATO" and (document is None or row.document_id == document.id):
+        return row
+    if row is not None and row.document_id is not None:
+        raise ValueError("Questo file è già collegato a un altro documento.")
+    if row is None:
+        row = PurchaseFile(sha256=sha, filename=(filename or "allegato")[:255], content=content, source=source,
+                           sender=(sender or "")[:300] or None, subject=(subject or "")[:300] or None, received_date=received)
+        db.add(row)
+    row.status, row.message = "DA_REGISTRARE", problem
+    if document is not None:
+        row.document_id, row.status = document.id, "REGISTRATO"
+    elif content is not None and content[:1024].lstrip().startswith(b"%PDF"):
+        try:
+            inv = parse_invoice(pdf_text(content))
+            if inv is None:
+                row.message = "Fornitore non ancora riconosciuto: da registrare a mano."
+            elif found := _existing(db, inv):
+                row.document_id, row.status, row.message = found.id, "REGISTRATO", "Collegato alla fattura già registrata."
+            else:
+                with db.begin_nested():
+                    doc = _register(db, inv, received, who)
+                row.document_id, row.status, row.message = doc.id, "DA_CONTROLLARE", None
+        except ValueError as e:
+            row.message = f"{e} Da registrare a mano."
+    db.commit()
+    return row

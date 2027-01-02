@@ -10,6 +10,33 @@
       <a class="btn" href="/purchases/export.csv?year={{ year or '' }}&q={{ q|urlencode }}&todo={{ todo|urlencode }}">Esporta CSV</a>
     </div>
   </div>
+  {% if error %}<div class="pill" style="border-color: rgba(255,79,109,.35); color: var(--danger);">{{ error }}</div><br/>{% endif %}
+  {% if message %}<div class="pill">{{ message }}</div><br/>{% endif %}
+  {% if mail.on and (mail.error or mail.ago is none or mail.ago > 1440) %}<div class="pill" style="border-color: rgba(255,204,102,.35); color: var(--warn);">{{ mail.error or "La posta non è ancora stata letta, o non lo è da più di un giorno." }}</div><br/>{% endif %}
+  {% if waiting %}
+  <div class="h2">In arrivo, da guardare: {{ waiting|length }}</div>
+  <table class="table">
+    <tr><th>Ricevuto</th><th>File</th><th>Da</th><th>Esito</th><th></th></tr>
+    {% for f in waiting %}
+    <tr>
+      <td>{{ f.received_date }}</td>
+      <td>{{ f.filename }}{% if f.subject %}<div class="help">{{ f.subject }}</div>{% endif %}</td><td>{{ f.sender or "caricato a mano" }}</td>
+      <td>{% if f.status == "DA_CONTROLLARE" %}<span class="badge rilasciato">Registrata, da confermare</span>{% else %}{{ f.message or "Da registrare" }}{% endif %}</td>
+      <td><div class="row" style="justify-content:flex-end; gap:6px">
+        {% if f.status == "DA_CONTROLLARE" %}<a class="btn primary" href="/purchases/{{ f.document_id }}">Controlla</a>
+        {% else %}<a class="btn primary" href="/purchases/new?file={{ f.id }}">Registra</a>{% if f.id in downloadable %}<a class="btn" href="/purchases/files/{{ f.id }}">Scarica</a>{% endif %}
+        <form method="post" action="/purchases/files/{{ f.id }}/discard" style="margin:0"><button class="btn">Scarta</button></form>{% endif %}</div></td>
+    </tr>
+    {% endfor %}
+  </table>
+  <br/>
+  {% endif %}
+  <div class="row" style="justify-content:space-between">
+    <form method="post" action="/purchases/files" enctype="multipart/form-data" class="row"><input type="file" name="files" multiple aria-label="File da caricare" required><button class="btn">Carica fatture</button></form>
+    <div class="row help">{% if mail.on %}Posta letta {{ "%d min fa"|format(mail.ago) if mail.ago is not none else "mai" }}
+      <form method="post" action="/purchases/mail/check" style="margin:0"><button class="btn">Controlla ora</button></form>{% else %}Lettura della posta non configurata{% endif %}</div>
+  </div>
+  <br/>
   <form method="get" class="row">
     <div class="field"><label>Anno</label><select name="year"><option value="">Tutti</option>{% for y in years %}<option {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></div>
     <div class="field"><label>Cerca</label><input name="q" value="{{ q }}" placeholder="fornitore, numero, codice, P/N"></div>
@@ -24,7 +51,7 @@
     <tr><th>Data</th><th>Fornitore</th><th>Numero</th><th>Tipo</th><th>Netto EUR</th><th>Righe da assegnare</th><th>Studio</th></tr>
     {% for r in rows %}
     <tr>
-      <td>{{ r.doc.doc_date }}</td><td><a href="/purchases/{{ r.doc.id }}"><b>{{ r.doc.counterparty }}</b></a></td>
+      <td>{{ r.doc.doc_date }}</td><td><a href="/purchases/{{ r.doc.id }}"><b>{{ r.doc.counterparty }}</b></a>{% if r.review %} <span class="badge bozza">da confermare</span>{% endif %}</td>
       <td class="mono"><a href="/purchases/{{ r.doc.id }}">{{ r.doc.number or "—" }}</a></td><td>{{ kinds[r.doc.kind] }}</td>
       <td>{{ r.eur|dec(2) }}</td>
       <td>{% if r.open %}<span class="badge bozza">{{ r.open }} di {{ r.doc.lines|length }}</span>{% else %}—{% endif %}</td>

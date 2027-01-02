@@ -31,7 +31,7 @@ a:hover{ text-decoration:underline; }
 }
 
 .header-inner{
-  max-width:1100px; margin:0 auto; padding:14px 18px;
+  padding:14px 24px;
   display:flex; align-items:center; gap:14px;
 }
 
@@ -50,7 +50,8 @@ a:hover{ text-decoration:underline; }
 .right{ margin-left:auto; display:flex; align-items:center; gap:12px; color:var(--muted); }
 .pill{ padding:6px 10px; border:1px solid var(--line); border-radius:999px; background:rgba(255,255,255,.04); }
 
-.container{ max-width:1100px; margin:18px auto; padding:0 18px 30px; }
+/* le pagine riempiono la finestra: le tabelle hanno molte colonne */
+.container{ margin:18px 0; padding:0 24px 30px; }
 
 .card{
   background:linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,.02));

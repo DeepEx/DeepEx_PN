@@ -8,3 +8,4 @@ jinja2
 python-multipart
 itsdangerous
 passlib
+pypdf==7.4.2

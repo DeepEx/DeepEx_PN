@@ -33,6 +33,11 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
       DEEPEX_PN_API_TOKEN: ${DEEPEX_PN_API_TOKEN:-}
       DEEPEX_PN_WRITE_TOKEN: ${DEEPEX_PN_WRITE_TOKEN:-}
+      # Casella delle fatture, in sola lettura. Senza utente e password resta spenta.
+      PN_MAIL_HOST: ${PN_MAIL_HOST:-imaps.aruba.it}
+      PN_MAIL_USER: ${PN_MAIL_USER:-}
+      PN_MAIL_PASSWORD: ${PN_MAIL_PASSWORD:-}
+      PN_MAIL_MINUTES: ${PN_MAIL_MINUTES:-15}
       APP_ENV: prod
     depends_on:
       db:

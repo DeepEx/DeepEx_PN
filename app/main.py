@@ -35,6 +35,7 @@ from fastapi.responses import JSONResponse
 from api_v1 import router as api_v1_router
 from purchases import LoginRequired, login_redirect, pn_purchases, router as purchases_router, seed_tags
 from web import templates
+import mailbox_reader
 
 
 app = FastAPI(title="DeepEx – Gestione Part Number")
@@ -60,6 +61,7 @@ def startup():
         seed_tags(db)
     finally:
         db.close()
+    mailbox_reader.start(SessionLocal)  # spento se la casella non e configurata
 
 @app.get("/login", response_class=HTMLResponse)
 def login_page(request: Request):
