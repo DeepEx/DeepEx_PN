@@ -24,3 +24,35 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+# Colonne aggiunte dopo la prima installazione: create_all non altera tabelle esistenti,
+# quindi le aggiungiamo in modo idempotente all'avvio (PostgreSQL: ADD COLUMN IF NOT EXISTS).
+PART_NUMBER_ADDED_COLUMNS = [
+    ("massa_secco_g", "NUMERIC(12, 1)"),
+    ("peso_acqua_g", "NUMERIC(12, 1)"),
+    ("volume_cm3", "NUMERIC(14, 1)"),
+    ("dim_lunghezza_mm", "NUMERIC(10, 1)"),
+    ("dim_larghezza_mm", "NUMERIC(10, 1)"),
+    ("dim_altezza_mm", "NUMERIC(10, 1)"),
+    ("proprieta_fonte", "VARCHAR(20)"),
+    ("proprieta_data", "DATE"),
+    ("proprieta_note", "TEXT"),
+]
+
+
+def ensure_schema(bind=None):
+    from sqlalchemy import text
+    bind = bind or engine
+    with bind.begin() as conn:
+        for name, sql_type in PART_NUMBER_ADDED_COLUMNS:
+            conn.execute(text(f"ALTER TABLE part_numbers ADD COLUMN IF NOT EXISTS {name} {sql_type}"))
+        # costo_standard era NUMERIC(12,2): i prezzi sotto il centesimo diventavano 0,00.
+        # Si allarga a NUMERIC(18,6), che contiene tutti i valori
+        # precedenti, una sola volta (i prezzi gia arrotondati non si recuperano).
+        current = conn.execute(text(
+            "SELECT numeric_precision, numeric_scale FROM information_schema.columns "
+            "WHERE table_name = 'part_numbers' AND column_name = 'costo_standard'"
+        )).first()
+        if current is not None and tuple(current) != (18, 6):
+            conn.execute(text("ALTER TABLE part_numbers ALTER COLUMN costo_standard TYPE NUMERIC(18, 6)"))

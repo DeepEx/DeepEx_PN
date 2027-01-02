@@ -49,7 +49,7 @@ l'endpoint esistente `/api/pn/search` restano invariati.
 | `GET /api/v1/parts/{pn}` | si | Dati del P/N; `404` JSON se sconosciuto |
 | `GET /api/v1/parts/{pn}/bom` | si | Distinta base diretta; `404` JSON se il padre non esiste |
 | `GET /api/v1/parts/{pn}/bom/recursive` | si | Espansione ricorsiva delle assemblee MAKE, con rilevamento cicli e profondita' massima riportati nel JSON |
-| `GET /api/v1/parts/{pn}/cost` | si | Costo unitario calcolato, P/N senza costo, `cycle_found`, `cycle_path` |
+| `GET /api/v1/parts/{pn}/cost` | si | Costo unitario in EUR, P/N senza costo (`missing_cost_pns`), senza cambio (`missing_rates`) o a costo zero (`zero_cost_pns`), `incomplete`, `cycle_found`, `cycle_path` |
 
 ### Esempio
 
@@ -57,6 +57,19 @@ l'endpoint esistente `/api/pn/search` restano invariati.
 curl -H "Authorization: Bearer replace-with-a-long-random-service-api-token" \
   "http://localhost:8088/api/v1/parts/search?q=PCB&limit=10"
 ```
+
+## Costi e valute
+
+- `costo_standard` ha 6 decimali: un componente da 0,003 EUR resta 0,003.
+- I costi calcolati sono **sempre in EUR**. Le altre valute si convertono con i
+  cambi inseriti a mano nella pagina **Cambi** (`/admin/rates`): nessun servizio
+  esterno viene interrogato.
+- Un componente in valuta senza cambio resta fuori dal totale, che viene
+  indicato come incompleto.
+- Un costo esattamente zero viene segnalato: puo essere un vecchio prezzo
+  arrotondato. La pagina **Controlli** (`/admin/checks`) ne da l'elenco.
+- In `/api/v1/parts/{pn}/cost` il campo `valuta` e sempre `EUR`. Prima riportava
+  la valuta del P/N, anche quando il totale sommava valute diverse.
 
 ## Struttura
 

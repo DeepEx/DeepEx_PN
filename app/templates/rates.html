@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <div class="h1">Cambi verso EUR</div>
+  <div class="help">Usati per i costi delle distinte. Si inseriscono a mano: cambiarne uno ricalcola subito tutti i costi in quella valuta.</div>
+  <br/>
+  {% if error %}<div class="pill" style="border-color: rgba(255,79,109,.35); color: var(--danger);">{{ error }}</div><br/><br/>{% endif %}
+  {% if missing %}
+    <div class="pill" style="border-color: rgba(255,204,102,.35); color: var(--warn);">
+      Valute usate dai P/N senza cambio: {{ missing|join(", ") }}
+    </div><br/><br/>
+  {% endif %}
+
+  <div class="grid">
+    <div class="card" style="padding:14px">
+      <div class="h2">Inserisci o aggiorna</div>
+      <form method="post" action="/admin/rates">
+        <div class="field"><label>Valuta</label><input name="currency" placeholder="es: USD" maxlength="3" required></div>
+        <div class="field"><label>1 unità di valuta = quanti EUR</label><input name="rate_to_eur" placeholder="es: 0,92" required></div>
+        <div class="help">Se trovi il cambio scritto al contrario (1 EUR = 1,25 USD), inserisci 1 diviso 1,25 = 0,8.</div>
+        <div class="field"><label>Data del cambio</label><input name="ref_date" type="date" value="{{ today }}" required></div>
+        <div style="height:12px"></div>
+        <button class="btn primary" type="submit">Salva</button>
+      </form>
+    </div>
+    <div class="card" style="padding:14px">
+      <div class="h2">Cambi inseriti</div>
+      <table class="table">
+        <tr><th>Valuta</th><th>In EUR</th><th>Data</th><th>Utente</th></tr>
+        {% for r in rates %}
+        <tr><td class="mono">{{ r.currency }}</td><td>{{ r.rate_to_eur|dec(8) }}</td><td>{{ r.ref_date }}</td><td>{{ r.updated_by }}</td></tr>
+        {% endfor %}
+        {% if not rates %}<tr><td colspan="4" class="help">Nessun cambio inserito.</td></tr>{% endif %}
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

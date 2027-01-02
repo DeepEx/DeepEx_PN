@@ -14,6 +14,9 @@
 
   <br/>
 
+  {% if error %}<div class="error">{{ error }}</div><br/>{% endif %}
+  {% if message %}<div class="pill">{{ message }}</div><br/><br/>{% endif %}
+
   {% if cycle_found %}
     <div class="pill" style="border-color: rgba(255,79,109,.35); color: var(--danger);">
       ⚠️ Ciclo BOM rilevato: <span class="mono">{{ " -> ".join(cycle_path) }}</span>
@@ -21,13 +24,72 @@
     <br/>
   {% else %}
     <div class="row">
-      <span class="pill">Costo BOM: <b>{{ total_cost }}</b> {{ parent.valuta or "EUR" }}</span>
+      <span class="pill">Costo BOM: <b>{{ total_cost|dec(2) }}</b> EUR{% if incomplete %} (incompleto){% endif %}</span>
+      {% if missing_rates %}
+        <span class="pill" style="border-color: rgba(255,204,102,.35); color: var(--warn);">
+          Cambio mancante: {{ missing_rates|length }}
+        </span>
+      {% endif %}
+      {% if zero_cost_pns %}
+        <span class="pill" style="border-color: rgba(255,204,102,.35); color: var(--warn);">
+          Costo zero: {{ zero_cost_pns|length }}
+        </span>
+      {% endif %}
       {% if missing_cost_pns and missing_cost_pns|length > 0 %}
         <span class="pill" style="border-color: rgba(255,204,102,.35); color: var(--warn);">
           Costi mancanti: {{ missing_cost_pns|length }}
         </span>
       {% endif %}
     </div>
+
+    <div style="height:10px"></div>
+    <div class="row">
+      {% if mass_rollup and not mass_rollup.cycle_found %}
+        <span class="pill">Massa a secco: <b>{{ "%.2f"|format(mass_rollup.total / 1000) }}</b> kg</span>
+      {% endif %}
+      {% if water_rollup and not water_rollup.cycle_found %}
+        <span class="pill">Peso in acqua dolce: <b>{{ "%+.2f"|format(water_rollup.total / 1000) }}</b> kg
+          {% if water_rollup.total < 0 %}(galleggia){% elif water_rollup.total > 0 %}(affonda){% endif %}</span>
+      {% endif %}
+      {% set phys_missing = ((mass_rollup.missing_pns if mass_rollup else []) | list) + ((water_rollup.missing_pns if water_rollup else []) | list) %}
+      {% if phys_missing|length > 0 %}
+        <span class="pill" style="border-color: rgba(255,204,102,.35); color: var(--warn);">
+          Totali parziali: mancano pesi per {{ phys_missing|unique|list|length }} P/N
+        </span>
+      {% endif %}
+    </div>
+    {% if phys_missing|length > 0 %}
+      <div style="height:10px"></div>
+      <div class="card" style="padding:14px; border-color: rgba(255,204,102,.25);">
+        <div class="h2">Componenti senza massa o peso in acqua</div>
+        <div class="help">
+          {% for x in phys_missing|unique|sort %}
+            <a class="pill mono" href="/pn/{{ x }}/edit">{{ x }}</a>
+          {% endfor %}
+        </div>
+      </div>
+    {% endif %}
+
+    {% if missing_rates or zero_cost_pns %}
+      <div style="height:10px"></div>
+      <div class="card" style="padding:14px; border-color: rgba(255,204,102,.25);">
+        {% if missing_rates %}
+          <div class="h2">Componenti esclusi dal totale: manca il cambio verso EUR</div>
+          <div class="help">
+            {% for x, cur in missing_rates %}<span class="pill mono">{{ x }} ({{ cur }})</span> {% endfor %}
+            <a href="/admin/rates">Inserisci il cambio</a>
+          </div>
+        {% endif %}
+        {% if missing_rates and zero_cost_pns %}<div style="height:14px"></div>{% endif %}
+        {% if zero_cost_pns %}
+          <div class="h2">Componenti con costo zero: prezzo da verificare</div>
+          <div class="help">
+            {% for x in zero_cost_pns %}<a class="pill mono" href="/pn/{{ x }}/edit">{{ x }}</a> {% endfor %}
+          </div>
+        {% endif %}
+      </div>
+    {% endif %}
+    <br/>
 
     {% if missing_cost_pns and missing_cost_pns|length > 0 %}
       <div style="height:10px"></div>
@@ -88,7 +150,7 @@
       <table class="table">
         <tr>
 			<tr>
-			  <th>Child</th><th>Descrizione</th><th>Q.tà</th><th>Sfrido</th><th>Costo unit</th><th>Costo riga</th><th></th>
+			  <th>Child</th><th>Descrizione</th><th>Q.tà</th><th>Sfrido</th><th>Costo unit (EUR)</th><th>Costo riga (EUR)</th><th></th>
 			</tr>
         </tr>
 
@@ -96,10 +158,10 @@
         <tr>
 		  <td class="mono"><a href="/pn/{{ r.child_pn }}">{{ r.child_pn }}</a></td>
 		  <td>{{ r.child_desc or "" }}</td>
-		  <td>{{ r.qty }}</td>
+		  <td>{{ r.qty|dec(4, 0) }}</td>
 		  <td>{{ r.scrap_pct or "" }}</td>
-		  <td>{{ r.unit_cost }}</td>
-		  <td><b>{{ r.line_cost }}</b></td>
+		  <td>{{ r.unit_cost|dec }}{% if r.missing %} <span title="Costo da verificare: mancante, a zero o senza cambio" style="color: var(--warn);">⚠</span>{% endif %}</td>
+		  <td><b>{{ r.line_cost|dec(2) }}</b></td>
 		  <td style="width:1%">
 			<form method="post" action="/pn/{{ parent.pn }}/bom/{{ r.id }}/delete" style="margin:0">
 			  <button class="btn danger" type="submit">Rimuovi</button>

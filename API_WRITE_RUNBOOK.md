@@ -28,6 +28,13 @@ Where HTTPS or SSH port forwarding is not available, `pn_mcp_ssh.py` can call th
 - Deployment previously authorized: production backup verified, restore into isolated staging, UI/read/write tests on staging, rollback with prior image on updated staging, app-only cutover, unchanged PN/history/user counts. No production test writes. Verified production health, login and authorized GET; staging discarded. Production-specific host, backup locations, credentials, configuration and image identifiers are deliberately kept only in the operator's private deployment record. This repository does not include them. Subsequent owner-approved document records were created via the API, not as qualification fixtures.
 - This publication does not deploy or restart the service. SSH adapter configuration is generic here; the existing deployment-specific local adapter remains in use until a separate reviewed migration. No production credentials, database or logs belong in Git.
 
+## Cost precision and currency upgrade
+On first start the application widens `part_numbers.costo_standard` from NUMERIC(12,2) to NUMERIC(18,6), adds the physical property columns and creates `exchange_rates`. The change is idempotent and preserves every stored value. ALTER TYPE rewrites the table and takes a short exclusive lock.
+1. Take and verify a pg_dump backup; rehearse on a staging instance restored from it, as in the deployment gates above.
+2. Deploy, then open /admin/checks. Costs already rounded to 0.00 cannot be recovered from the database and must be re-entered from the original price.
+3. Open /admin/rates and enter a rate for each currency listed as missing; until then BOM totals in that currency are shown as incomplete.
+4. Rollback: restore the previous image only. Its code works with the wider column and ignores the new table and columns; it does not need the database restored. Avoid editing costs while rolled back: that version does not know the wider precision or the exchange rates.
+
 ## Continuous integration
 `.github/workflows/pn-api-qualification.yml` runs two independent jobs for pull requests and pushes to main. SQLite and MCP tests run on Python 3.13 with synthetic data (including loopback MCP and mocked SSH). PostgreSQL 16 tests use the separate `pn-api-write-qual` Compose fixture and enable the transactional concurrency/idempotency tests. The database is ephemeral, with no published database port or production credentials. Cleanup runs even when tests fail. To reproduce locally:
 

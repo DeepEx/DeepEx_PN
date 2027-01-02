@@ -1,5 +1,7 @@
 import os
+import json
 import csv, io, re
+from datetime import date
 from fastapi import FastAPI, Request, Depends, Form, UploadFile, File, HTTPException
 from fastapi.responses import RedirectResponse, HTMLResponse
 from fastapi.templating import Jinja2Templates
@@ -10,15 +12,16 @@ from sqlalchemy.orm import Session
 from sqlalchemy import or_
 from sqlalchemy.orm import joinedload
 
-from db import Base, engine, get_db
-from models import Abbreviation, Supplier, PartNumber, User, PNHistory
+from db import Base, engine, get_db, ensure_schema
+from models import Abbreviation, ExchangeRate, Supplier, PartNumber, User, PNHistory
 from auth import verify_password, require_user, SESSION_KEY, ensure_admin_user, get_user
 from pn import create_pn, create_pn_revision, lock_pn_writes
 
 from models import Abbreviation, PartNumber
 
 from decimal import Decimal
-from bom import compute_unit_cost
+from bom import compute_unit_cost, compute_physical_rollup, effective_qty, would_create_cycle, part_currency
+from numbers_it import parse_number, parse_positive, fmt_decimal
 from models import BOMItem
 from fastapi import Form
 from sqlalchemy import and_
@@ -42,10 +45,14 @@ app.add_middleware(SessionMiddleware, secret_key=os.environ["SECRET_KEY"])
 app.include_router(api_v1_router)
 
 templates = Jinja2Templates(directory="templates")
+templates.env.filters["dec"] = fmt_decimal
+# valore per i campi dei form: virgola decimale, cosi "1,234" non viene riletto come 1234
+templates.env.filters["dec_input"] = lambda v, n=6: "" if v is None else fmt_decimal(v, n, 0).replace(".", ",")
 
 @app.on_event("startup")
 def startup():
     Base.metadata.create_all(bind=engine)
+    ensure_schema()
     # crea admin se mancante
     from db import SessionLocal
     db = SessionLocal()
@@ -123,7 +130,7 @@ def new_pn_submit(
     user: str = Depends(require_user),
 ):
     try:
-        costo = float(costo_standard) if costo_standard.strip() else None
+        costo = parse_positive(costo_standard, "Costo standard")
         sup_id = int(supplier_id) if supplier_id.strip() else None
         sup_pn = supplier_pn.strip() or None
         desc = descrizione.strip() or None
@@ -304,17 +311,8 @@ from sqlalchemy.orm import Session
 from models import PartNumber, Supplier
 
 def _parse_price_eur(s: str | None):
-    if not s:
-        return None
-    s = s.strip()
-    if not s:
-        return None
-    # gestisce "12,50" e "12.50" e anche "€"
-    s = s.replace("€", "").replace(" ", "").replace(",", ".")
-    try:
-        return Decimal(s)
-    except InvalidOperation:
-        return None
+    # "12,50", "12.50", "1.234,56", "1234.56" e il simbolo €; ValueError se illeggibile o ambiguo
+    return parse_positive(s, "Prezzo")
 
 @app.post("/admin/pn/import")
 def import_existing_pn(
@@ -334,6 +332,7 @@ def import_existing_pn(
     created = 0
     updated = 0
     skipped = 0
+    errors = []
 
     for row in reader:
         codice = (row.get("Codice") or "").strip()
@@ -363,7 +362,12 @@ def import_existing_pn(
         link = (row.get("Link") or "").strip() or None
         supplier_name = (row.get("Fornitore") or "").strip() or None
         supplier_pn = (row.get("Codice Fornitore") or "").strip() or None
-        prezzo = _parse_price_eur(row.get("Prezzo (€)"))
+        try:
+            prezzo = _parse_price_eur(row.get("Prezzo (€)"))
+        except ValueError as e:
+            # il resto della riga si importa, il prezzo resta quello esistente
+            errors.append({"codice": codice, "errore": str(e)})
+            prezzo = None
 
         # "Valore" dal CSV (se vuoi salvarlo nelle note)
         valore_extra = (row.get("Valore") or "").strip() or None
@@ -425,10 +429,8 @@ def import_existing_pn(
                     obj.note = valore_extra
                     changed = True
 
-            # opzionale: se non aveva classificazione e ora ha fornitore
-            if supplier_id and obj.classificazione != "BUY":
-                obj.classificazione = "BUY"
-                changed = True
+            # la classificazione di un P/N esistente non si tocca: un assieme MAKE
+            # con fornitore (es. lavorazione esterna) non deve diventare BUY
 
             if changed:
                 updated += 1
@@ -436,7 +438,7 @@ def import_existing_pn(
                 skipped += 1
 
     db.commit()
-    return {"status": "ok", "created": created, "updated": updated, "skipped": skipped}
+    return {"status": "ok", "created": created, "updated": updated, "skipped": skipped, "errors": errors}
 
 @app.get("/suppliers/{supplier_id}", response_class=HTMLResponse)
 def supplier_detail(request: Request, supplier_id: int, db: Session = Depends(get_db)):
@@ -527,6 +529,7 @@ def pn_edit_page(pn: str, request: Request, db: Session = Depends(get_db)):
             "error": None,
             "revision_error": None,
             "suggested_rev": _suggest_next_revision(item.rev),
+            "physical_sources": PHYSICAL_SOURCES,
         }
     )
 
@@ -546,6 +549,44 @@ def _suggest_next_revision(current_rev: str | None) -> str:
 
     return value
 
+PHYSICAL_SOURCES = ["MISURATO", "CAD", "DATASHEET", "STIMATO"]
+
+
+def _parse_decimal_field(raw: str, label: str, allow_negative: bool = False):
+    number = parse_number(raw, label)
+    if number is None:
+        return None
+    if number < 0 and not allow_negative:
+        raise ValueError(f"{label}: il valore non puo essere negativo.")
+    return number.quantize(Decimal("0.1"))
+
+
+def _parse_physical_form(massa, peso_acqua, volume, lung, larg, alt, fonte, data, note):
+    from datetime import date as _date
+    result = {
+        "massa_secco_g": _parse_decimal_field(massa, "Massa a secco"),
+        "peso_acqua_g": _parse_decimal_field(peso_acqua, "Peso in acqua", allow_negative=True),
+        "volume_cm3": _parse_decimal_field(volume, "Volume"),
+        "dim_lunghezza_mm": _parse_decimal_field(lung, "Lunghezza"),
+        "dim_larghezza_mm": _parse_decimal_field(larg, "Larghezza"),
+        "dim_altezza_mm": _parse_decimal_field(alt, "Altezza"),
+    }
+    src = (fonte or "").strip().upper() or None
+    if src is not None and src not in PHYSICAL_SOURCES:
+        raise ValueError(f"Fonte proprieta fisiche non valida: {fonte}.")
+    result["proprieta_fonte"] = src
+    d = (data or "").strip()
+    if d:
+        try:
+            result["proprieta_data"] = _date.fromisoformat(d)
+        except ValueError:
+            raise ValueError(f"Data proprieta fisiche non valida: {data} (formato AAAA-MM-GG).")
+    else:
+        result["proprieta_data"] = None
+    result["proprieta_note"] = (note or "").strip() or None
+    return result
+
+
 @app.post("/pn/{pn}/edit")
 def pn_edit_submit(
     pn: str,
@@ -561,6 +602,15 @@ def pn_edit_submit(
     moq: str = Form(""),
     link: str = Form(""),
     note: str = Form(""),
+    massa_secco_g: str = Form(""),
+    peso_acqua_g: str = Form(""),
+    volume_cm3: str = Form(""),
+    dim_lunghezza_mm: str = Form(""),
+    dim_larghezza_mm: str = Form(""),
+    dim_altezza_mm: str = Form(""),
+    proprieta_fonte: str = Form(""),
+    proprieta_data: str = Form(""),
+    proprieta_note: str = Form(""),
     db: Session = Depends(get_db),
 ):
     user = get_user(request)
@@ -574,6 +624,31 @@ def pn_edit_submit(
     if item.stato == "OBSOLETO":
         return RedirectResponse(f"/pn/{pn}", status_code=303)
 
+    # costo e proprieta fisiche: un valore non interpretabile e un errore, non un campo svuotato
+    try:
+        costo = parse_positive(costo_standard, "Costo standard")
+        phys = _parse_physical_form(
+            massa_secco_g, peso_acqua_g, volume_cm3,
+            dim_lunghezza_mm, dim_larghezza_mm, dim_altezza_mm,
+            proprieta_fonte, proprieta_data, proprieta_note,
+        )
+    except ValueError as e:
+        suppliers = db.query(Supplier).order_by(Supplier.name).all()
+        return templates.TemplateResponse(
+            "pn_edit.html",
+            {
+                "request": request,
+                "user": user,
+                "item": item,
+                "suppliers": suppliers,
+                "error": str(e),
+                "revision_error": None,
+                "suggested_rev": _suggest_next_revision(item.rev),
+                "physical_sources": PHYSICAL_SOURCES,
+            },
+            status_code=400,
+        )
+
     # parsing
     desc = descrizione.strip() or None
     cl = classificazione.strip().upper()
@@ -586,14 +661,7 @@ def pn_edit_submit(
     lk = link.strip() or None
     nt = note.strip() or None
 
-    costo = None
-    if costo_standard.strip():
-        s = costo_standard.strip().replace("€", "").replace(" ", "").replace(",", ".")
-        try:
-            costo = float(s)
-        except ValueError:
-            costo = None
-
+    old_cost = item.costo_standard
     # update campi
     item.descrizione = desc
     item.classificazione = cl
@@ -607,11 +675,20 @@ def pn_edit_submit(
     item.link = lk
     item.note = nt
 
+    phys_changes = {}
+    if (str(old_cost) if old_cost is not None else None) != (str(costo) if costo is not None else None):
+        phys_changes["costo_standard"] = {"da": None if old_cost is None else str(old_cost), "a": None if costo is None else str(costo)}
+    for key, value in phys.items():
+        old = getattr(item, key)
+        if (str(old) if old is not None else None) != (str(value) if value is not None else None):
+            phys_changes[key] = {"da": None if old is None else str(old), "a": None if value is None else str(value)}
+        setattr(item, key, value)
+
     db.add(PNHistory(
     pn=item.pn,
     user=user,
     action="UPDATE_META",
-    details_json=None,
+    details_json=json.dumps({"modifiche": phys_changes}, ensure_ascii=False) if phys_changes else None,
     ))
 
     db.commit()
@@ -659,6 +736,7 @@ def pn_revision_submit(
                 "error": None,
                 "revision_error": f"Errore generazione revisione: {e}",
                 "suggested_rev": (new_rev or "").strip() or _suggest_next_revision(current_item.rev if current_item else ""),
+                "physical_sources": PHYSICAL_SOURCES,
             }
         )
 
@@ -691,7 +769,7 @@ def pn_obsolete(pn: str, request: Request, db: Session = Depends(get_db)):
 from sqlalchemy import or_
 
 @app.get("/pn/{pn}/bom", response_class=HTMLResponse)
-def pn_bom_page(pn: str, request: Request, db: Session = Depends(get_db)):
+def pn_bom_page(pn: str, request: Request, db: Session = Depends(get_db), err: str = "", msg: str = ""):
     user = get_user(request)
     if not user:
         return RedirectResponse("/login", status_code=303)
@@ -711,14 +789,16 @@ def pn_bom_page(pn: str, request: Request, db: Session = Depends(get_db)):
     cache = {}
     res = compute_unit_cost(db, pn, cache, visiting=[])
 
+    mass_res = compute_physical_rollup(db, pn, "massa_secco_g", {}, visiting=[])
+    water_res = compute_physical_rollup(db, pn, "peso_acqua_g", {}, visiting=[])
+
     # costo righe (solo per mostrare breakdown)
     line_costs = []
     if not res.cycle_found:
         for r in rows:
-            child_cost = cache.get(r.child_pn, Decimal("0"))
-            qty = Decimal(str(r.qty))
-            scrap = Decimal(str(r.scrap_pct)) if r.scrap_pct is not None else Decimal("0")
-            qty_eff = qty * (Decimal("1") + (scrap / Decimal("100")))
+            child_res = cache.get(r.child_pn)
+            child_cost = child_res.cost if child_res else Decimal("0")
+            qty_eff = effective_qty(r)
             line_costs.append({
                 "id": r.id,
                 "child_pn": r.child_pn,
@@ -728,6 +808,7 @@ def pn_bom_page(pn: str, request: Request, db: Session = Depends(get_db)):
                 "notes": r.notes,
                 "unit_cost": child_cost,
                 "line_cost": qty_eff * child_cost,
+                "missing": bool(child_res and (child_res.incomplete or child_res.zero_cost_pns)),
             })
 
 
@@ -741,9 +822,15 @@ def pn_bom_page(pn: str, request: Request, db: Session = Depends(get_db)):
             "line_costs": line_costs,
             "total_cost": res.cost,
             "missing_cost_pns": sorted(list(res.missing_cost_pns)),
+            "missing_rates": sorted(res.missing_rates.items()),
+            "zero_cost_pns": sorted(res.zero_cost_pns),
+            "incomplete": res.incomplete,
             "cycle_found": res.cycle_found,
             "cycle_path": res.cycle_path,
-            "error": None,
+            "mass_rollup": mass_res,
+            "water_rollup": water_res,
+            "error": err or None,
+            "message": msg or None,
         }
     )
 
@@ -765,44 +852,50 @@ def pn_bom_add(
     if not parent:
         return RedirectResponse("/pn", status_code=303)
 
+    def back(err: str = "", msg: str = ""):
+        q = f"?err={quote(err)}" if err else (f"?msg={quote(msg)}" if msg else "")
+        return RedirectResponse(f"/pn/{quote(pn)}/bom{q}", status_code=303)
+
     child_pn = (child_pn or "").strip()
     if not db.get(PartNumber, child_pn):
-        # child non esiste
-        return RedirectResponse(f"/pn/{pn}/bom", status_code=303)
-
-    # parsing qty
-    q = (qty or "").strip().replace(",", ".")
-    sp = (scrap_pct or "").strip().replace(",", ".")
+        return back(err=f"Il P/N {child_pn or '(vuoto)'} non esiste.")
+    if would_create_cycle(db, pn, child_pn):
+        return back(err=f"{child_pn} non puo stare nella BOM di {pn}: creerebbe un ciclo.")
 
     try:
-        qty_d = Decimal(q)
-    except Exception:
-        return RedirectResponse(f"/pn/{pn}/bom", status_code=303)
+        qty_d = parse_positive(qty, "Quantita", allow_zero=False)
+        sp_d = parse_positive(scrap_pct, "Scarto %")
+    except ValueError as e:
+        return back(err=str(e))
+    if qty_d is None:
+        return back(err="Quantita obbligatoria.")
+    if sp_d is not None and sp_d >= 100:
+        return back(err="Scarto %: deve essere inferiore a 100.")
 
-    sp_d = None
-    if sp:
-        try:
-            sp_d = Decimal(sp)
-        except Exception:
-            sp_d = None
+    existing = db.query(BOMItem).filter(BOMItem.parent_pn == pn, BOMItem.child_pn == child_pn).all()
+    if existing:
+        # niente righe doppie: si aggiorna la riga esistente con i nuovi valori
+        row = existing[0]
+        old = {"qty": str(row.qty), "scrap_pct": None if row.scrap_pct is None else str(row.scrap_pct)}
+        row.qty = qty_d
+        row.scrap_pct = sp_d
+        row.notes = notes.strip() or row.notes
+        for extra in existing[1:]:
+            db.delete(extra)
+        db.add(PNHistory(pn=pn, user=user, action="BOM_UPDATE", details_json=json.dumps(
+            {"child_pn": child_pn, "da": old, "a": {"qty": str(qty_d), "scrap_pct": None if sp_d is None else str(sp_d)}}, ensure_ascii=False)))
+        db.commit()
+        return back(msg=f"{child_pn} era gia in distinta: quantita aggiornata a {fmt_decimal(qty_d, 4, 0)}.")
 
-    obj = BOMItem(
+    db.add(BOMItem(
         parent_pn=pn,
         child_pn=child_pn,
         qty=qty_d,
         scrap_pct=sp_d,
         notes=(notes.strip() or None),
-    )
-    db.add(obj)
-
-    # storico
-    db.add(PNHistory(pn=pn, user=user, action="BOM_ADD", details_json=None))
-
-    try:
-        db.commit()
-    except Exception:
-        db.rollback()
-        # se UNIQUE(parent_pn, child_pn) rompe, non facciamo crash
+    ))
+    db.add(PNHistory(pn=pn, user=user, action="BOM_ADD", details_json=json.dumps({"child_pn": child_pn, "qty": str(qty_d)}, ensure_ascii=False)))
+    db.commit()
     return RedirectResponse(f"/pn/{pn}/bom", status_code=303)
 
 @app.post("/pn/{pn}/bom/{bom_id}/delete")
@@ -932,3 +1025,106 @@ def api_pn_search(request: Request, q: str = "", limit: int = 12, db: Session = 
             for r in rows
         ]
     })
+
+
+@app.get("/admin/checks", response_class=HTMLResponse)
+def admin_checks(request: Request, db: Session = Depends(get_db)):
+    """Controlli di coerenza su costi e distinte gia presenti nel database."""
+    user = get_user(request)
+    if not user:
+        return RedirectResponse("/login", status_code=303)
+
+    parents_with_bom = {p for (p,) in db.query(BOMItem.parent_pn).distinct().all()}
+    non_make_with_bom = (
+        db.query(PartNumber)
+        .filter(PartNumber.pn.in_(parents_with_bom), func.upper(PartNumber.classificazione) != "MAKE")
+        .order_by(PartNumber.pn).all()
+    ) if parents_with_bom else []
+    zero_cost = (
+        db.query(PartNumber)
+        .filter(PartNumber.costo_standard == 0, ~PartNumber.pn.in_(parents_with_bom) if parents_with_bom else True)
+        .order_by(PartNumber.pn).all()
+    )
+    no_cost = (
+        db.query(PartNumber)
+        .filter(PartNumber.costo_standard.is_(None), ~PartNumber.pn.in_(parents_with_bom) if parents_with_bom else True,
+                PartNumber.stato != "OBSOLETO")
+        .order_by(PartNumber.pn).all()
+    )
+    dup_rows = (
+        db.query(BOMItem.parent_pn, BOMItem.child_pn, func.count(BOMItem.id))
+        .group_by(BOMItem.parent_pn, BOMItem.child_pn)
+        .having(func.count(BOMItem.id) > 1)
+        .order_by(BOMItem.parent_pn).all()
+    )
+    self_refs = db.query(BOMItem).filter(BOMItem.parent_pn == BOMItem.child_pn).all()
+    missing_children = (
+        db.query(BOMItem).outerjoin(PartNumber, PartNumber.pn == BOMItem.child_pn)
+        .filter(PartNumber.pn.is_(None)).all()
+    )
+    return templates.TemplateResponse("checks.html", {
+        "request": request, "user": user,
+        "non_make_with_bom": non_make_with_bom,
+        "zero_cost": zero_cost,
+        "no_cost": no_cost,
+        "dup_rows": dup_rows,
+        "self_refs": self_refs,
+        "missing_children": missing_children,
+    })
+
+
+def _rates_page(request: Request, db: Session, user: str, error: str | None = None, status_code: int = 200):
+    rates = db.query(ExchangeRate).order_by(ExchangeRate.currency).all()
+    known = {r.currency for r in rates} | {"EUR"}
+    used = {part_currency(p) for p in db.query(PartNumber).filter(PartNumber.costo_standard.isnot(None)).all()}
+    return templates.TemplateResponse("rates.html", {
+        "request": request, "user": user, "rates": rates,
+        "missing": sorted(used - known), "error": error, "today": date.today().isoformat(),
+    }, status_code=status_code)
+
+
+@app.get("/admin/rates", response_class=HTMLResponse)
+def rates_page(request: Request, db: Session = Depends(get_db)):
+    """Cambi verso EUR inseriti a mano, usati per i costi delle distinte."""
+    user = get_user(request)
+    if not user:
+        return RedirectResponse("/login", status_code=303)
+    return _rates_page(request, db, user)
+
+
+@app.post("/admin/rates")
+def rates_save(
+    request: Request,
+    currency: str = Form(""),
+    rate_to_eur: str = Form(""),
+    ref_date: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    user = get_user(request)
+    if not user:
+        return RedirectResponse("/login", status_code=303)
+    code = currency.strip().upper()
+    try:
+        if not re.fullmatch(r"[A-Z]{3}", code) or code == "EUR":
+            raise ValueError("Valuta: servono tre lettere, per esempio USD, e non EUR.")
+        value = parse_positive(rate_to_eur, "Cambio", allow_zero=False)
+        if value is None:
+            raise ValueError("Cambio: campo obbligatorio.")
+        value = value.quantize(Decimal("0.00000001"))
+        if not 0 < value < 10**10:
+            raise ValueError("Cambio: valore fuori intervallo.")
+        try:
+            day = date.fromisoformat(ref_date.strip())
+        except ValueError:
+            raise ValueError("Data del cambio non valida (formato AAAA-MM-GG).")
+        if day > date.today():
+            raise ValueError("Data del cambio nel futuro.")
+    except ValueError as e:
+        return _rates_page(request, db, user, error=str(e), status_code=400)
+    row = db.get(ExchangeRate, code)
+    if row is None:
+        row = ExchangeRate(currency=code)
+        db.add(row)
+    row.rate_to_eur, row.ref_date, row.updated_by = value, day, user
+    db.commit()
+    return RedirectResponse("/admin/rates", status_code=303)
