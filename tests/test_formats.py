@@ -224,4 +224,6 @@ def test_pasted_invoice(shop):
     for text, message in (("ciao", "Non riconosco"), (old, "Collegato"), (JLC.replace("€1.88", "€9.88"), "somma delle righe")):
         answer = c.post("/purchases/paste", data={"text": text}).text
         assert message in answer or message == "Collegato"
-    assert [f[1] for f in files(e)] == ["DA_CONTROLLARE", "REGISTRATO", "DA_REGISTRARE"]
+    assert [f[1] for f in files(e)] == ["DA_CONTROLLARE", "REGISTRATO"]
+    r = c.post("/purchases/paste", data={"text": AMAZON.replace("\n", "  \r\n")}, follow_redirects=False)
+    assert "Notebook grigio 16 GB 512 GB" in c.get(r.headers["location"]).text
